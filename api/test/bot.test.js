@@ -15,6 +15,7 @@ import { verifyInteraction, langOf } from "../src/bot.js";
 import { receiveEggAlert, updateEggAlert, handleEggButton, expireOldAlerts, resendEggAlert } from "../src/eggAlerts.js";
 import { announceVideo, handleVideoButton, resendVideo } from "../src/videos.js";
 import { saveCatalog, assetImage, sniffImage } from "../src/assets.js";
+import { receivePortalNotice, buildPortalMessage } from "../src/eventPortal.js";
 
 const ROLE = { admin: "1560889139375898775", moderator: "1563742282392543312", creator: "1561051688125730897" };
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -237,5 +238,48 @@ test("HTTP: botones firmados, alerta desde el juego y catálogo de imágenes", a
     const j = await press.json();
     assert.equal(j.type, 4);
     assert.equal(j.data.flags, 64);
+  } finally { srv.close(); }
+});
+
+test("portal de Krampus: aviso en el canal de huevos, sin duplicar, ping solo al abrir y limpieza por hora", async () => {
+  const db = openDb(":memory:"); const c = cfg(); const net = fakeNet();
+  const posts = () => net.calls.filter((x) => x.method === "POST" && x.url.includes(`/channels/${c.discord.eggChannel}/messages`));
+  const now = 1_800_000_000_000;
+  const soon = await receivePortalNotice(db, c, { key: "soon_10", kind: "soon", hour: 10, opensIn: 300, closesIn: 0, placeId: 77372347150746 }, net.fetchImpl, silent, now);
+  assert.equal(soon.sent, true);
+  const soonBody = JSON.parse(posts()[0].body);
+  assert.equal(soonBody.content, undefined); // sin ping
+  assert.match(soonBody.embeds[0].description, new RegExp(`<t:${now / 1000 + 300}:R>`));
+  assert.equal(soonBody.components[0].components[0].url, "https://www.roblox.com/games/77372347150746");
+  // El mismo aviso otra vez (reintento del juego): no se repite.
+  assert.equal((await receivePortalNotice(db, c, { key: "soon_10", kind: "soon", hour: 10 }, net.fetchImpl, silent, now)).duplicate, true);
+  assert.equal(posts().length, 1);
+  // Abrir: ping a @Egg Ping.
+  const open = await receivePortalNotice(db, c, { key: "open_10", kind: "open", hour: 10, opensIn: 0, closesIn: 900 }, net.fetchImpl, silent, now + 300_000);
+  assert.equal(open.sent, true);
+  const openBody = JSON.parse(posts()[1].body);
+  assert.match(openBody.content, new RegExp(`<@&${c.discord.eggPingRole}>`));
+  assert.deepEqual(openBody.allowed_mentions.roles, [c.discord.eggPingRole]);
+  // La hora siguiente borra los avisos viejos.
+  await receivePortalNotice(db, c, { key: "soon_11", kind: "soon", hour: 11, opensIn: 300 }, net.fetchImpl, silent, now + 3_600_000);
+  assert.equal(net.calls.filter((x) => x.method === "DELETE").length, 2);
+  // Tipo desconocido: rechazado.
+  assert.equal((await receivePortalNotice(db, c, { kind: "boom", hour: 1 }, net.fetchImpl, silent, now)).ok, false);
+  // Sin bot: se guarda pero no se publica.
+  const off = cfg(); off.discord.botToken = "";
+  assert.equal((await receivePortalNotice(openDb(":memory:"), off, { kind: "open", hour: 3 }, net.fetchImpl, silent, now)).reason, "off");
+  assert.equal(buildPortalMessage(c, { kind: "closing", closesIn: 120, text: "@everyone" }, now).embeds[0].fields[0].value.includes("@everyone"), false);
+});
+
+test("HTTP: /api/game/event-portal pide la clave del juego", async () => {
+  const db = openDb(":memory:"); const c = cfg(); const net = fakeNet();
+  const srv = createServer(createApp({ db, cfg: c, log: silent, fetchImpl: net.fetchImpl, probe: async () => ({ ok: false, error: "x" }) }));
+  await new Promise((r) => srv.listen(0, r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    assert.equal((await fetch(`${base}/api/game/event-portal`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status, 401);
+    const r = await fetch(`${base}/api/game/event-portal`, { method: "POST", headers: { "content-type": "application/json", "x-game-key": c.gameKey }, body: JSON.stringify({ key: "open_5", kind: "open", hour: 5, closesIn: 900 }) });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).sent, true);
   } finally { srv.close(); }
 });

@@ -58,6 +58,7 @@ No tocar otros contenedores ni la configuración de un Traefik existente sin con
 - Para usar el panel hay que estar en el servidor de Discord **y** tener la cuenta de Roblox vinculada (`discord_users.roblox_user_id`, `C.linkAccount`, `POST /api/account/roblox`; la API responde `join_guild` / `link_roblox`). Al aprobar un creador o staff su cuenta pasa a ser la del panel (`syncAccount`).
 - Roles pendientes: si aprueban a alguien que no está en el servidor, `sweepPendingRoles` (cada 10 min) y el login le ponen el rol cuando se une.
 - `bot.js` (REST, botones con firma Ed25519 en `POST /api/discord/interactions`), `videos.js` (anuncio de videos aprobados), `eggAlerts.js` (alertas de huevos absurdos que manda el juego a `/api/game/egg-alert`), `assets.js` (imágenes del juego en `MEDIA_DIR`, catálogo de `/api/game/catalog`). Ver `DEPLOY.md` §9.
+- `eventPortal.js` (2026-11-30): avisos del portal del evento de Krampus que manda el juego a `/api/game/event-portal` (`soon` / `open` / `closing`, una vez por hora). Publica en `DISCORD_EGG_CHANNEL`, deduplica por `key` (tabla `event_portal_posts`), solo `open` hace ping a @Egg Ping y borra los avisos de horas anteriores.
 
 ## Conexión con el juego
 

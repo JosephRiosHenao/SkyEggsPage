@@ -377,6 +377,11 @@ export function openDb(path) {
     CREATE TABLE IF NOT EXISTS egg_going (alert_id INTEGER NOT NULL, discord_id TEXT NOT NULL, PRIMARY KEY (alert_id, discord_id));
     -- Servidores del juego vivos (cada /game/pull): para saber si hay espacio al tocar "Unirse".
     CREATE TABLE IF NOT EXISTS live_servers (job_id TEXT PRIMARY KEY, players INTEGER NOT NULL, last_pull INTEGER NOT NULL);
+    -- Avisos del portal del evento de Krampus (2026-11-30): uno por clave "<tipo>_<hora>".
+    CREATE TABLE IF NOT EXISTS event_portal_posts (
+      notice_key TEXT PRIMARY KEY, kind TEXT NOT NULL, hour INTEGER NOT NULL, created_at INTEGER NOT NULL,
+      channel_id TEXT, message_id TEXT, post_error TEXT
+    );
     CREATE TABLE IF NOT EXISTS video_likes (evidence_id INTEGER NOT NULL, discord_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (evidence_id, discord_id));
   `);
   for (const [c, def] of [["announce_channel", "TEXT"], ["announce_msg", "TEXT"], ["announce_views", "INTEGER"], ["announce_error", "TEXT"]])

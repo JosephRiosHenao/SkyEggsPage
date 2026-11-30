@@ -23,6 +23,7 @@ import { verifyInteraction, interactionsEnabled, REPLY, EPHEMERAL } from "./bot.
 import { postReview, resolveReview, handleReviewButton, sweepReviews } from "./reviews.js";
 import { announceVideo, refreshVideoMessage, handleVideoButton, resendVideo } from "./videos.js";
 import { receiveEggAlert, updateEggAlert, handleEggButton, expireOldAlerts, refreshEggMessage, resendEggAlert } from "./eggAlerts.js";
+import { receivePortalNotice } from "./eventPortal.js";
 import { saveCatalog, catalog, assetImage, syncAssets, assetStatus } from "./assets.js";
 
 // Límite simple por clave (ventana deslizante en memoria).
@@ -474,6 +475,8 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     // Alertas de huevos absurdos (el bot publica en Discord) y catálogo de assets del juego.
     "POST /api/game/egg-alert": async (req) => { requireGame(req); return receiveEggAlert(db, cfg, await readJson(req, 8192), fetchImpl, log); },
     "POST /api/game/egg-alert/update": async (req) => { requireGame(req); return updateEggAlert(db, cfg, await readJson(req, 2048), fetchImpl); },
+    // Portal del evento de Krampus (se abre pronto / abierto / cierra pronto) al canal de huevos.
+    "POST /api/game/event-portal": async (req) => { requireGame(req); return receivePortalNotice(db, cfg, await readJson(req, 4096), fetchImpl, log); },
     "POST /api/game/catalog": async (req) => {
       requireGame(req);
       const b = await readJson(req, 400_000);
