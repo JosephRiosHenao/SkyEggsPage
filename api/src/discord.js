@@ -8,14 +8,16 @@ export function discordEnabled(cfg) {
   return Boolean(d.clientId && d.clientSecret && d.guildId);
 }
 
-export function authorizeUrl(cfg, state) {
+// prompt: "none" entra solo si ya autorizó; "consent" siempre muestra la pantalla (y deja cambiar de cuenta de
+// Discord, necesario al re-vincular un Discord nuevo).
+export function authorizeUrl(cfg, state, prompt = "none") {
   const p = new URLSearchParams({
     client_id: cfg.discord.clientId,
     response_type: "code",
     redirect_uri: cfg.discord.redirectUri,
     scope: "identify guilds.members.read",
     state,
-    prompt: "none",
+    prompt,
   });
   return `https://discord.com/oauth2/authorize?${p}`;
 }

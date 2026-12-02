@@ -80,6 +80,10 @@
     same_tier: "Ya tiene ese rango.",
     must_reapply: "Saliste del programa: envía una solicitud nueva en la pestaña Aplicar.",
     no_changes: "No cambiaste nada.",
+    unknown_user: "Esa cuenta de Discord no ha entrado nunca a la página.",
+    nothing_to_move: "Esa cuenta no tiene nada en el programa que mover.",
+    cannot_relink_admin: "Una cuenta de admin no se re-vincula desde aquí.",
+    not_active: "Ese enlace ya no estaba activo.",
   };
   const LOGIN_ERRORS = {
     discord_off: "El login con Discord todavía no está configurado. Avísale al admin.",
@@ -87,6 +91,11 @@
     login_cancelled: "Cancelaste el inicio de sesión.",
     discord_error: "Discord no respondió. Inténtalo otra vez.",
     slow_down: "Demasiados intentos. Espera unos minutos.",
+    relink_invalid: "Ese enlace ya no sirve: se usó, venció o el admin lo canceló. Pide uno nuevo.",
+    relink_same_account: "Entraste con el mismo Discord de antes. Elige tu Discord NUEVO (en Discord toca «¿No eres tú?») y vuelve a abrir el enlace.",
+    relink_account_in_use: "Ese Discord nuevo ya tiene su propio progreso en el programa, así que no se puede mezclar. Usa otro Discord o habla con el admin.",
+    cannot_relink_admin: "Una cuenta de admin no se re-vincula con enlace.",
+    bad_user: "No pudimos leer tu cuenta de Discord. Inténtalo otra vez.",
   };
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -197,7 +206,7 @@
         isMod() && ["staff-ascensos", "Ascensos", "⬆️", st.promotions], isMod() && ["staff-antiguos", "Staff antiguo", "⏳"],
         !staffRank() && ["staff-guia", "Guía del staff", "🛡️"]] },
       { title: "Administración", show: isModJr(), items: [isAdmin() && ["admin-staff-ajustes", "Ajustes del staff", "⚙️"], !isAdmin() && ["admin-staff-ajustes", "Reglas del staff", "⚙️"],
-        isAdmin() && ["admin-suerte", "Prueba tu suerte", "🥚"], isMod() && ["admin-discord", "Bot de Discord", "🤖"], isMod() && ["mod-registro", "Registro", "🗂️"]] },
+        isAdmin() && ["admin-suerte", "Prueba tu suerte", "🥚"], isAdmin() && ["admin-relink", "Re-vincular Discord", "🔁"], isMod() && ["admin-discord", "Bot de Discord", "🤖"], isMod() && ["mod-registro", "Registro", "🗂️"]] },
     ].filter((g) => g.show !== false).map((g) => ({ ...g, items: g.items.filter(Boolean) })).filter((g) => g.items.length);
   }
   const allowedKeys = () => navGroups().flatMap((g) => g.items.map((i) => i[0]));
@@ -533,6 +542,7 @@
     "staff-ascensos": modPage((b) => staffPromotions(b), "Ascenso a Moderator Jr: lo aprueba un Moderator o el Admin. A Moderator: solo el Admin."),
     "staff-antiguos": modPage((b) => staffLegacy(b)),
     "admin-suerte": async (s) => adminLuck(s),
+    "admin-relink": modPage((b) => adminRelink(b), "Si alguien perdió el acceso a su Discord, genera un enlace privado: con él vincula su Discord nuevo y conserva todo lo que tenía."),
     "admin-discord": modPage((b) => adminDiscord(b), "Comprueba paso a paso que el bot pueda poner y quitar roles."),
   };
 
@@ -1064,6 +1074,7 @@
     claim: "reclamó un pack para", "codes.create": "generó códigos", "gift.send": "envió un regalo a", upload: "subió una captura",
     "tier.promoted": "subió de rango a", "tier.demoted": "bajó de rango a", "tier.tier_set": "cambió el rango de", "tier.removed": "sacó del programa a",
     "legacy.notified": "avisó al creador antiguo", "legacy.removed": "quitó el rango al creador antiguo",
+    "relink.create": "creó un enlace de re-vinculación para", "relink.revoke": "canceló el enlace de re-vinculación de", "relink.complete": "re-vinculó un Discord nuevo a la cuenta de", "relink.mod_role_error": "no pudo mover el rol de moderador a",
     "discord.roles": "actualizó los roles de Discord de", "discord.roles_error": "no pudo cambiar los roles de Discord de",
   };
   async function modAudit(body) {
@@ -1414,6 +1425,68 @@
       frame.style.height = `${Math.max(600, Number(ev.data.height) || 0) + 20}px`;
     });
     s.replaceChildren(el("div", { class: "box box--flush" }, frame));
+  }
+
+  // Re-vincular el Discord de alguien que perdió el acceso (solo el admin).
+  async function adminRelink(body) {
+    const { links, accounts } = await api("/api/mod/relink");
+    const result = el("div");
+    const list = el("div");
+    const search = el("input", { class: "wide", placeholder: "Buscar por nombre de Discord o de Roblox…", "aria-label": "Buscar cuenta" });
+    const hours = el("select", { "aria-label": "Duración del enlace" }, ...[["6", "6 horas"], ["24", "24 horas"], ["72", "3 días"], ["168", "7 días"]].map(([v, t]) => el("option", { value: v, selected: v === "24" }, t)));
+    const note = el("input", { class: "wide", placeholder: "Nota (opcional, queda en el registro)", maxlength: "200" });
+    const what = (a) => [a.creator ? `🎥 Creador${a.creator.status === "approved" ? ` (${a.creator.tier})` : " (pendiente)"}` : null, a.staff ? `🛡️ ${a.staff.rank}` : null, a.moderator ? "🔧 Moderador" : null].filter(Boolean).join(" · ");
+    const showLink = (r, a) => {
+      const input = el("input", { class: "wide", readonly: true, value: r.url, "aria-label": "Enlace privado" });
+      input.addEventListener("focus", () => input.select());
+      result.replaceChildren(el("div", { class: "notice notice--ok" },
+        el("p", {}, el("strong", {}, `Enlace listo para ${a.name}`), ` · vence ${when(r.expiresAt)} · sirve una sola vez.`),
+        el("div", { class: "form-actions" }, input, btn("Copiar", "btn--yolk", async (b) => {
+          try { await navigator.clipboard.writeText(r.url); b.textContent = "¡Copiado!"; } catch { input.select(); b.textContent = "Selecciónalo y copia (Ctrl+C)"; }
+        })),
+        el("p", { class: "small muted" }, "Mándaselo por un medio privado. Solo se muestra ahora; si lo pierdes, genera otro (el anterior se cancela). Cuando entre con su Discord nuevo, se mueve todo y el bot cambia los roles.")));
+      result.scrollIntoView({ block: "nearest" });
+    };
+    const makeLink = (a) => async (b) => act(b, async () => {
+      const r = await api("/api/mod/relink", { discordId: a.id, hours: Number(hours.value), note: note.value.trim() || undefined });
+      showLink(r, a);
+      return r;
+    }, null, () => refreshLinks());
+    const accountRow = (a) => el("tr", {},
+      el("td", { "data-label": "Discord actual" }, el("strong", {}, a.name)), el("td", { "data-label": "Roblox" }, a.robloxName || "—"), el("td", { class: "small", "data-label": "En el programa" }, what(a)),
+      el("td", {}, btn("Generar enlace", "btn--yolk", makeLink(a))));
+    const draw = () => {
+      const q = search.value.trim().toLowerCase();
+      const shown = accounts.filter((a) => !q || `${a.name} ${a.robloxName || ""}`.toLowerCase().includes(q));
+      if (!shown.length) { list.replaceChildren(empty("No hay cuentas con ese nombre.")); return; }
+      const head = el("thead", {}, el("tr", {}, el("th", {}, "Discord actual"), el("th", {}, "Roblox"), el("th", {}, "En el programa"), el("th", {}, "")));
+      const table = el("table", { class: "tbl tbl--cards" }, head, el("tbody", {}, ...shown.slice(0, 60).map(accountRow)));
+      list.replaceChildren(...[el("div", { class: "tbl-wrap" }, table), shown.length > 60 ? el("p", { class: "small muted" }, "Hay más resultados: escribe más letras para afinar.") : null].filter(Boolean));
+    };
+    const linksBox = el("div");
+    const STATUS = { active: ["pending", "Activo"], used: ["approved", "Usado"], revoked: ["rejected", "Cancelado"], expired: ["rejected", "Vencido"] };
+    const linkRow = (l) => el("tr", {},
+      el("td", { "data-label": "Cuenta vieja" }, el("strong", {}, l.oldName), l.note ? el("span", { class: "sub" }, l.note) : null),
+      el("td", { "data-label": "Estado" }, pill(STATUS[l.status][0], STATUS[l.status][1]), l.status === "active" ? el("span", { class: "sub" }, `vence ${when(l.expiresAt)}`) : null),
+      el("td", { "data-label": "Nuevo Discord" }, l.newName || "—", l.usedAt ? el("span", { class: "sub" }, when(l.usedAt)) : null),
+      el("td", { class: "small nowrap", "data-label": "Creado" }, when(l.createdAt), el("span", { class: "sub" }, l.createdBy.replace(/ \(@.*\)$/, ""))),
+      el("td", {}, l.status === "active" ? btn("Cancelar", "btn--red", (b) => act(b, () => api("/api/mod/relink/revoke", { id: l.id }), "Enlace cancelado.", () => refreshLinks())) : null));
+    const drawLinks = (rows) => {
+      if (!rows.length) { linksBox.replaceChildren(empty("Todavía no has generado enlaces.")); return; }
+      const head = el("thead", {}, el("tr", {}, el("th", {}, "Cuenta vieja"), el("th", {}, "Estado"), el("th", {}, "Nuevo Discord"), el("th", {}, "Creado"), el("th", {}, "")));
+      linksBox.replaceChildren(el("div", { class: "tbl-wrap" }, el("table", { class: "tbl tbl--cards" }, head, el("tbody", {}, ...rows.map(linkRow)))));
+    };
+    async function refreshLinks() { drawLinks((await api("/api/mod/relink")).links); }
+    search.addEventListener("input", draw);
+    body.replaceChildren(
+      el("ol", { class: "list-plain small" },
+        el("li", {}, "Elige la cuenta de Discord que la persona ya no puede usar y genera el enlace. Es de un solo uso y vence solo."),
+        el("li", {}, "La persona lo abre, elige su Discord NUEVO en la pantalla de Discord (si le sale su cuenta vieja, que toque «¿No eres tú?») y listo."),
+        el("li", {}, "Se mueve todo: creador o staff, rango, evidencias, bonos, metas, su cuenta de Roblox y el rol de moderador. El bot quita los roles de la cuenta vieja y los pone en la nueva (si aún no está en el servidor, se ponen al unirse)."),
+        el("li", {}, "No se puede usar con un Discord nuevo que ya tenga su propio progreso, ni con cuentas de admin.")),
+      el("div", { class: "form-actions" }, search, hours, note), result, list,
+      el("h3", {}, "Enlaces recientes"), linksBox);
+    draw(); drawLinks(links);
   }
 
   async function adminDiscord(body) {
@@ -1832,7 +1905,7 @@
   async function start() {
     const params = new URLSearchParams(location.search);
     const loginErr = params.get("error");
-    if (loginErr) { history.replaceState(null, "", location.pathname + location.hash); }
+    if (loginErr || params.get("relink")) { history.replaceState(null, "", location.pathname + location.hash); }
     try {
       [me, program] = await Promise.all([api("/api/me"), program ? Promise.resolve(program) : api("/api/creators/program")]);
     } catch {
@@ -1840,6 +1913,7 @@
       return flash("No pudimos conectar con el servidor. Inténtalo en un momento.", "bad");
     }
     if (loginErr) flash(LOGIN_ERRORS[loginErr] || "No se pudo iniciar sesión.", "bad");
+    else if (params.get("relink") === "ok") flash("✅ Tu Discord nuevo quedó vinculado. Conservas todo lo que tenías.", "ok");
     if (!me.user) {
       $("view-app").hidden = true; $("who").hidden = true; $("gate").hidden = true; $("view-login").hidden = false; $("contenido").prepend($("flash"));
       $("contenido").prepend($("flash"));

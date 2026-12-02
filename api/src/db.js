@@ -382,8 +382,16 @@ export function openDb(path) {
       notice_key TEXT PRIMARY KEY, kind TEXT NOT NULL, hour INTEGER NOT NULL, created_at INTEGER NOT NULL,
       channel_id TEXT, message_id TEXT, post_error TEXT
     );
+    -- Enlaces privados para re-vincular un Discord nuevo a una cuenta que perdió el acceso (2026-12-02). Solo se guarda el hash.
+    CREATE TABLE IF NOT EXISTS discord_relinks (
+      id INTEGER PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, old_discord_id TEXT NOT NULL,
+      created_by TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, note TEXT,
+      used_at INTEGER, new_discord_id TEXT, revoked_at INTEGER, revoked_by TEXT
+    );
+    CREATE INDEX IF NOT EXISTS discord_relinks_old ON discord_relinks(old_discord_id);
     CREATE TABLE IF NOT EXISTS video_likes (evidence_id INTEGER NOT NULL, discord_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (evidence_id, discord_id));
   `);
+  if (!cols("oauth_states").includes("relink")) db.exec("ALTER TABLE oauth_states ADD COLUMN relink TEXT");
   for (const [c, def] of [["announce_channel", "TEXT"], ["announce_msg", "TEXT"], ["announce_views", "INTEGER"], ["announce_error", "TEXT"]])
     if (!cols("evidences").includes(c)) db.exec(`ALTER TABLE evidences ADD COLUMN ${c} ${def}`);
   db.exec(`
