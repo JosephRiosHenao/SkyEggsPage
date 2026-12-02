@@ -18,12 +18,13 @@ import { LEVEL_KEYS } from "./program.js";
 import { publicProgram } from "./program.js";
 import { tx } from "./db.js";
 import * as C from "./creators.js";
+import { createRelink, peekRelink, revokeRelink, relinkOverview, completeRelink, relinkHash } from "./relink.js";
 import { probeViews, updateYtDlp } from "./views.js";
 import { verifyInteraction, interactionsEnabled, REPLY, EPHEMERAL } from "./bot.js";
 import { postReview, resolveReview, handleReviewButton, sweepReviews } from "./reviews.js";
 import { announceVideo, refreshVideoMessage, handleVideoButton, resendVideo } from "./videos.js";
 import { receiveEggAlert, updateEggAlert, handleEggButton, expireOldAlerts, refreshEggMessage, resendEggAlert } from "./eggAlerts.js";
-import { receivePortalNotice } from "./eventPortal.js";
+import { receivePortalNotice, closePortalMessage } from "./eventPortal.js";
 import { saveCatalog, catalog, assetImage, syncAssets, assetStatus } from "./assets.js";
 
 // Límite simple por clave (ventana deslizante en memoria).
@@ -163,6 +164,8 @@ export function startLifecycle({ db, cfg, fetchImpl = fetch, log = console }) {
     expiring = true;
     try { for (const id of expireOldAlerts(db)) await refreshEggMessage(db, cfg, id, fetchImpl).catch(() => {}); }
     catch (e) { log.error("[huevos] expirar", e); } finally { expiring = false; }
+    // Portal de Krampus: cuando la ventana ya cerró, el mensaje único pasa a "cerrado" con la próxima apertura.
+    await closePortalMessage(db, cfg, fetchImpl, log).catch((e) => log.error("[portal] cerrar", e));
   }, 60_000);
   const pollTimer = setInterval(async () => {
     if (polling || !botEnabled(cfg)) return;
@@ -363,6 +366,41 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
   // El estado de OAuth vuelve desde discord.com (navegación entre sitios): SameSite=Lax.
   const stateCookie = (value, maxAgeS) => `se_oauth=${value}; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=${maxAgeS}${sec}`;
   const fail = (u, code) => `${u}${u.includes("?") ? "&" : "?"}error=${code}`;
+
+  // Re-vinculación: la persona volvió de Discord con su cuenta NUEVA. Se mueve todo lo de la vieja a la nueva y el
+  // bot cambia los roles de Discord (los quita de la vieja y los pone en la nueva). Los datos se mueven en una
+  // transacción; si el bot falla, queda en el Registro y los roles se completan a mano o con el barrido de 10 min.
+  async function relinkCallback(row, ident, roles, clear) {
+    const next = row.next;
+    let done;
+    try { done = completeRelink(db, row.relink, String(ident.user.id)); } catch (e) {
+      if (!(e instanceof C.Fail)) throw e;
+      log.warn(`[relink] ${ident.user.username} (${ident.user.id}): ${e.code}`);
+      return { redirect: fail(next, e.code), headers: { "set-cookie": clear } };
+    }
+    const why = "re-vinculación de Discord";
+    const modRole = cfg.discord.roles.moderator;
+    const out = { old: [], mod: null };
+    // Cuenta vieja: fuera sus roles de creador, staff y moderador.
+    const oldJobs = [];
+    if (done.creator) oldJobs.push({ discordId: done.oldId, tierKey: "None", reason: why });
+    if (done.staffRank) oldJobs.push({ discordId: done.oldId, staffRank: "None", reason: why });
+    out.old = await runRoleJobs(db, cfg, oldJobs, fetchImpl, log);
+    if (done.moderator && botEnabled(cfg)) {
+      const rm = await setMemberRoles(cfg, done.oldId, { remove: [modRole] }, why, fetchImpl);
+      const add = await setMemberRoles(cfg, done.newId, { add: [modRole] }, why, fetchImpl);
+      if (add.ok) db.prepare("UPDATE discord_users SET is_mod = 1 WHERE id = ?").run(done.newId);
+      out.mod = { quitado: rm.ok, puesto: add.ok };
+      if (!rm.ok || !add.ok) C.audit(db, { id: "system", name: "Bot de Discord", role: "system" }, "relink.mod_role_error", `#${done.newId}`, { errores: [...rm.errors, ...add.errors].join(" · ") });
+    }
+    // Cuenta nueva: sus roles de creador y staff (si todavía no está en el servidor quedan pendientes y se ponen al unirse).
+    await runRoleJobs(db, cfg, wantedRoleJobs(db, cfg, done.newId, ident.member?.roles || []), fetchImpl, log);
+    log.info(`[relink] ${done.oldName} → ${done.newName}`);
+    const text = `🔗 **Re-vinculación de Discord**: ${done.oldName} ahora usa ${done.newName}.${done.moderator && !out.mod?.puesto ? " ⚠️ Revisa su rol de moderador a mano." : ""}${roles.inGuild ? "" : " ⚠️ Aún no está en el servidor de Discord: los roles se ponen solos cuando se una."}`;
+    notifyMods(cfg, text, fetchImpl);
+    const token = createSession(db, Date.now(), "discord", String(ident.user.id), USER_SESSION_MS);
+    return { redirect: `${next}?relink=ok${roles.inGuild ? "" : "&notice=join_guild"}`, headers: { "set-cookie": [clear, userCookie(token, USER_SESSION_MS / 1000)] } };
+  }
 
   // Revisiones: una sola lógica para el panel y para los botones de la tarjeta en Discord.
   // a = actor (staffActor/staffMember o discordActor), b = cuerpo { id | discordId, action, note, ... }.
@@ -653,9 +691,22 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
       db.prepare("INSERT INTO oauth_states (state, next, created_at) VALUES (?, ?, ?)").run(state, next, Date.now());
       return { redirect: authorizeUrl(cfg, state), headers: { "set-cookie": stateCookie(state, 600) } };
     },
+    // Enlace privado de re-vinculación (lo genera el admin): lleva a Discord para elegir la cuenta NUEVA.
+    "GET /api/auth/relink": async (req, url) => {
+      const next = "/creadores/panel/";
+      if (!discordEnabled(cfg)) return { redirect: fail(next, "discord_off") };
+      if (!limits.oauth.take(ipOf(req))) return { redirect: fail(next, "slow_down") };
+      const token = url.searchParams.get("t") || "";
+      if (!peekRelink(db, token)) return { redirect: fail(next, "relink_invalid") };
+      const state = randomBytes(24).toString("base64url");
+      db.prepare("DELETE FROM oauth_states WHERE created_at < ?").run(Date.now() - 10 * 60_000);
+      db.prepare("INSERT INTO oauth_states (state, next, created_at, relink) VALUES (?, ?, ?, ?)").run(state, next, Date.now(), relinkHash(token));
+      // prompt=consent: Discord enseña siempre la pantalla de autorización y deja cambiar de cuenta ("¿No eres tú?").
+      return { redirect: authorizeUrl(cfg, state, "consent"), headers: { "set-cookie": stateCookie(state, 600), "referrer-policy": "no-referrer" } };
+    },
     "GET /api/auth/discord/callback": async (req, url) => {
       const state = url.searchParams.get("state") || "";
-      const row = db.prepare("SELECT next, created_at FROM oauth_states WHERE state = ?").get(state);
+      const row = db.prepare("SELECT next, created_at, relink FROM oauth_states WHERE state = ?").get(state);
       const cookieState = readCookie(req.headers.cookie, "se_oauth");
       const clear = stateCookie("", 0);
       if (!row || !cookieState || !safeEqual(cookieState, state) || Date.now() - row.created_at > 10 * 60_000) {
@@ -671,6 +722,7 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
       }
       const roles = rolesFrom(cfg, ident.member);
       C.upsertDiscordUser(db, ident.user, roles);
+      if (row.relink) return relinkCallback(row, ident, roles, clear);
       // Aprobado antes de unirse al servidor (o sin el rol): se le pone ahora que está.
       if (roles.inGuild) await runRoleJobs(db, cfg, wantedRoleJobs(db, cfg, ident.user.id, ident.member?.roles || []), fetchImpl, log);
       const token = createSession(db, Date.now(), "discord", String(ident.user.id), USER_SESSION_MS);
@@ -973,6 +1025,18 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
       clearPublicCache();
       const roles = await runRoleJobs(db, cfg, [job], fetchImpl, log);
       return { ok: true, tier, discord: botEnabled(cfg) ? (roles[0]?.ok ? "ok" : "error") : "manual" };
+    },
+    // Re-vincular el Discord de alguien que perdió el acceso (solo el admin): genera un enlace privado de un solo uso.
+    "GET /api/mod/relink": async (req) => { requireAdmin(req); return relinkOverview(db); },
+    "POST /api/mod/relink": async (req) => {
+      checkOrigin(req); const a = requireAdmin(req);
+      const b = await readJson(req, 512);
+      return run(() => createRelink(db, cfg, a, b.discordId, b));
+    },
+    "POST /api/mod/relink/revoke": async (req) => {
+      checkOrigin(req); const a = requireAdmin(req);
+      const b = await readJson(req, 128);
+      return run(() => revokeRelink(db, a, b.id));
     },
     "GET /api/mod/audit": async (req, url) => { staffActor(req); return { audit: C.auditList(db, Number(url.searchParams.get("limit")) || 150) }; },
     "POST /api/mod/application": async (req) => { checkOrigin(req); const a = staffActor(req); const b = await readJson(req, 2048); return reviewActions.creator_application(a, b); },

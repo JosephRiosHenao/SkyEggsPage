@@ -62,6 +62,9 @@ export const config = {
     videoPingRole: process.env.DISCORD_ROLE_VIDEO_PING || "",
     eggChannel: process.env.DISCORD_EGG_CHANNEL || "1567675436681662604",
     eggPingRole: process.env.DISCORD_ROLE_EGG_PING || "1567693893963612250",
+    // Portal de Krampus: un solo mensaje que se edita. true = al abrir se vuelve a publicar con ping a @Egg Ping
+    // (y se borra el anterior); false = solo edición, sin ping.
+    eventPortalPing: process.env.EVENT_PORTAL_PING !== "false",
     // Idioma del mensaje público (los botones "En mi idioma" responden en el de cada persona).
     eggLang: process.env.DISCORD_EGG_LANG || "es",
     staffRoles: {
