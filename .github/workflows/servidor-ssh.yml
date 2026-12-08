@@ -14,7 +14,10 @@ on:
         options:
           - diagnosticar
           - desbloquear   # quita los baneos de fail2ban en sshd y abre el 22/tcp si ufw está activo
-          - puerto-2222   # SSH también en el 2222 (el 22 sigue igual): sirve si tu red o un bloqueo afecta solo al 22
+          - puerto-2222   # SSH también en otro puerto (el de "puerto"; el 22 sigue igual)
+      puerto:
+        description: "Puerto extra para SSH (acción puerto-2222)"
+        default: "2222"
 
 permissions:
   contents: read
@@ -29,12 +32,13 @@ jobs:
         uses: appleboy/ssh-action@v1.2.0
         env:
           ACCION: ${{ inputs.accion }}
+          EXTRA: ${{ inputs.puerto }}
         with:
           host: ${{ secrets.SSH_HOST }}
           port: ${{ secrets.SSH_PORT || 22 }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
-          envs: ACCION
+          envs: ACCION,EXTRA
           script: |
             set +e
             S=""; [ "$(id -u)" = 0 ] || S="sudo -n"
@@ -91,28 +95,40 @@ jobs:
               echo "Listo. Prueba otra vez: ssh root@<servidor>"
             fi
             if [ "$ACCION" = "puerto-2222" ]; then
-              h "PUERTO EXTRA 2222 (el 22 sigue)"
-              if $S ss -tln | grep -qE ':2222\b' && ! $S ss -tlnp | grep -E ':2222\b' | grep -q sshd; then echo "El 2222 ya lo usa otro programa: no se toca nada"; exit 0; fi
+              case "$EXTRA" in ""|*[!0-9]*) echo "Puerto inválido"; exit 0;; esac
+              [ "$EXTRA" -ge 1024 ] && [ "$EXTRA" -le 65535 ] || { echo "Usa un puerto entre 1024 y 65535"; exit 0; }
+              h "PUERTO EXTRA $EXTRA (el 22 sigue)"
+              if $S ss -tln | grep -qE ":$EXTRA\b" && ! $S ss -tlnp | grep -E ":$EXTRA\b" | grep -q sshd; then echo "El $EXTRA ya lo usa otro programa: no se toca nada"; exit 0; fi
               if systemctl is-active ssh.socket >/dev/null 2>&1; then
                 # Ubuntu 22.10+: el puerto lo abre systemd (ssh.socket), no sshd_config.
                 $S mkdir -p /etc/systemd/system/ssh.socket.d
-                printf '[Socket]\nListenStream=\nListenStream=22\nListenStream=2222\n' | $S tee /etc/systemd/system/ssh.socket.d/skyeggs-2222.conf >/dev/null
+                printf '[Socket]\nListenStream=\nListenStream=22\nListenStream=%s\n' "$EXTRA" | $S tee /etc/systemd/system/ssh.socket.d/skyeggs-2222.conf >/dev/null
                 $S systemctl daemon-reload && $S systemctl restart ssh.socket
               else
                 PORTS=$($S sshd -T 2>/dev/null | awk '/^port /{print $2}' | sort -u)
-                echo "$PORTS" | grep -qx 2222 || {
-                  { for p in $PORTS 2222; do echo "Port $p"; done; } | sort -u | $S tee /etc/ssh/sshd_config.d/99-skyeggs-2222.conf >/dev/null
+                echo "$PORTS" | grep -qx "$EXTRA" || {
+                  { for p in $PORTS $EXTRA; do echo "Port $p"; done; } | sort -u | $S tee /etc/ssh/sshd_config.d/99-skyeggs-2222.conf >/dev/null
                   grep -qiE '^Include /etc/ssh/sshd_config.d' /etc/ssh/sshd_config || echo "Ojo: sshd_config no incluye sshd_config.d"
                   if $S sshd -t; then $S systemctl restart ssh 2>/dev/null || $S systemctl restart sshd
                   else echo "Config inválida: se deshace"; $S rm -f /etc/ssh/sshd_config.d/99-skyeggs-2222.conf; fi
                 }
               fi
               sleep 2
-              echo "22 escuchando: $($S ss -tln | grep -qE ':22\b' && echo sí || echo NO) · 2222 escuchando: $($S ss -tln | grep -qE ':2222\b' && echo sí || echo NO)"
+              echo "22 escuchando: $($S ss -tln | grep -qE ':22\b' && echo sí || echo NO) · $EXTRA escuchando: $($S ss -tln | grep -qE ":$EXTRA\b" && echo sí || echo NO)"
               if ! $S ss -tln | grep -qE ':22\b'; then
                 echo "El 22 dejó de escuchar: se deshace"; $S rm -f /etc/ssh/sshd_config.d/99-skyeggs-2222.conf /etc/systemd/system/ssh.socket.d/skyeggs-2222.conf
                 $S systemctl daemon-reload; $S systemctl restart ssh.socket 2>/dev/null; $S systemctl restart ssh 2>/dev/null || $S systemctl restart sshd
               fi
-              echo "Prueba: ssh -p 2222 root@<servidor>"
+              echo "Prueba: ssh -p $EXTRA root@<servidor>"
             fi
             exit 0
+
+      - name: ¿Se llega al puerto desde internet? (desde GitHub)
+        if: inputs.accion == 'puerto-2222'
+        env:
+          HOST: ${{ secrets.SSH_HOST }}
+          EXTRA: ${{ inputs.puerto }}
+        run: |
+          for p in 22 "$EXTRA" 443; do
+            if timeout 6 bash -c "</dev/tcp/$HOST/$p" 2>/dev/null; then echo "puerto $p: ABIERTO desde internet"; else echo "puerto $p: no responde desde internet"; fi
+          done
