@@ -1471,7 +1471,7 @@
   let luckDays = 30;
 
   async function adminLuck(root) {
-    const [m, codesRes] = await Promise.all([api(`/api/admin/metrics?days=${luckDays}`), api("/api/admin/codes")]);
+    const [m, codesRes, pend] = await Promise.all([api(`/api/admin/metrics?days=${luckDays}`), api("/api/admin/codes"), api("/api/admin/pending")]);
     const codes = codesRes.codes || [];
     const gameAlive = m.connections.lastServerPull && Date.now() - m.connections.lastServerPull < 10 * 60_000;
     const lim = m.limits.maxPerDay;
@@ -1486,7 +1486,12 @@
         el("div", { class: "form-actions box-head__tools" }, periodSelect(luckDays, (d) => { luckDays = d; refresh(); }), btn("Actualizar", "btn--white", refresh),
           el("a", { class: "btn btn--mini btn--white", href: "/admin/", target: "_blank", rel: "noopener" }, "Panel con contraseña ↗"))),
       el("div", { class: "rules" }, pill(gameAlive ? "approved" : "rejected", gameAlive ? "Juego conectado" : "Juego sin señal (10 min)"),
-        `Última señal ${when(m.connections.lastServerPull)} · por día y cuenta: ${lim.ancestral ?? 0} ancestrales, ${lim.mythic} míticas, ${lim.legendary} legendarias · nivel mínimo ${m.limits.minLevel} · códigos vencen en ${m.limits.codeTtlHours} h`),
+        `Última señal ${when(m.connections.lastServerPull)} · nivel mínimo ${m.limits.minLevel} · códigos vencen en ${m.limits.codeTtlHours} h`),
+      el("div", { class: "tiers" }, el("strong", { class: "small" }, "Límite diario por cuenta:"), ...LUCK_TIERS.map(([k, name, color]) => {
+        const max = ["legendary", "mythic", "ancestral"].includes(k) ? lim[k] ?? 0 : null;
+        const c = el("span", { class: "tierchip tierchip--sm" }, max == null ? `${name}: sin premio` : `${name}: ${max} al día`);
+        c.style.setProperty("--tier", color); return c;
+      }), el("span", { class: "small muted" }, "Se reinicia a medianoche (Colombia). Los regalos y reenvíos del panel no gastan el tope.")),
       el("div", { class: "tiles tiles--4" },
         tile(n(m.rolls.today), `tiradas hoy · ${n(m.rolls.total)} en total`),
         tile(n(m.connections.visitorsToday), `visitantes hoy · ${n(m.connections.visitorsRange)} en el periodo`),
@@ -1570,6 +1575,26 @@
       el("p", { class: "hint" }, "Una tirada de mascota de esa rareza en su buzón. Llega aunque no tenga el nivel mínimo y no gasta su tope diario."),
       el("div", { class: "form-actions mt" }, giftQ, searchBtn), giftPicks, giftForm);
 
+    // ---- Premios pendientes: motivo y reenvío ----
+    const resend = (b, body, what) => {
+      if (!window.confirm(what)) return;
+      return act(b, () => api("/api/admin/reward/resend", body), (o) => `${o.resent} premio(s) reenviado(s) como regalo del staff.`, () => show(current));
+    };
+    const reasonPill = (rs) => pill(rs.code === "soon" ? "approved" : rs.code === "game_old" ? "rejected" : "pending", rs.text);
+    const pendBox = el("section", { class: "box" },
+      el("div", { class: "box-head" },
+        el("div", {}, el("h2", {}, `⏳ Premios pendientes (${n(pend.rewards.length)})`),
+          el("p", { class: "hint" }, "El juego los entrega cuando el jugador está conectado y cumple el nivel. «Reenviar» crea una copia nueva como regalo del staff (sin nivel mínimo ni tope) y anula la vieja: no se duplica.")),
+        pend.rewards.length ? btn("Reenviar todos los pendientes", "btn--yolk", (b) => resend(b, { allPending: true }, `¿Reenviar los ${pend.rewards.length} premios pendientes como regalo del staff?`)) : null),
+      pend.rewards.length ? el("div", { class: "tbl-wrap" }, el("table", { class: "tbl tbl--cards" },
+        el("thead", {}, el("tr", {}, ...["Fecha", "Jugador", "Rareza", "Por qué sigue pendiente", ""].map((h) => el("th", {}, h)))),
+        el("tbody", {}, ...pend.rewards.map((r) => el("tr", {},
+          el("td", { "data-label": "Fecha" }, when(r.createdAt)),
+          el("td", { "data-label": "Jugador" }, r.name ? `${r.displayName && r.displayName !== r.name ? `${r.displayName} ` : ""}@${r.name}` : `#${r.userId}`, el("span", { class: "sub" }, `nivel ${r.level ?? "?"} · visto ${when(r.lastSeen)}`)),
+          el("td", { "data-label": "Rareza" }, tierTag(r.tier)),
+          el("td", { "data-label": "Motivo" }, reasonPill(r.reason)),
+          el("td", { "data-label": "" }, btn("Reenviar", "btn--white", (b) => resend(b, { ids: [r.id] }, `¿Reenviar esta mascota ${PET_NAME[r.tier]} a ${r.name ? "@" + r.name : "#" + r.userId}?`)))))))) : el("p", { class: "hint" }, "✅ No hay premios pendientes."));
+
     // ---- Tablas ----
     const tablesBox = el("div");
     const who = (r) => (r.name ? (r.displayName && r.displayName !== r.name ? `${r.displayName} (@${r.name})` : `@${r.name}`) : `#${r.userId}`);
@@ -1579,11 +1604,13 @@
         el("div", { class: "split" },
           el("section", { class: "box" }, el("h2", {}, "🧾 Últimos premios"),
             mm.rewards.recent.length ? el("div", { class: "tbl-wrap" }, el("table", { class: "tbl tbl--cards" },
-              el("thead", {}, el("tr", {}, ...["Fecha", "Jugador", "Rareza", "Origen", "Estado"].map((h) => el("th", {}, h)))),
-              el("tbody", {}, ...mm.rewards.recent.map((r) => el("tr", {},
+              el("thead", {}, el("tr", {}, ...["Fecha", "Jugador", "Rareza", "Origen", "Estado", ""].map((h) => el("th", {}, h)))),
+              el("tbody", {}, ...mm.rewards.recent.filter((r) => r.status !== "cancelled").map((r) => el("tr", {},
                 el("td", { "data-label": "Fecha" }, when(r.createdAt)), el("td", { "data-label": "Jugador" }, who(r)), el("td", { "data-label": "Rareza" }, tierTag(r.tier)),
                 el("td", { "data-label": "Origen", title: r.code || null }, r.source === "admin" ? (r.code ? "Código del panel" : "Regalo del panel") : r.source === "code" ? "Código" : "Buzón"),
-                el("td", { "data-label": "Estado" }, r.status === "delivered" ? pill("approved", `Entregado ${when(r.deliveredAt)}`) : pill("pending", "Pendiente"))))))) : empty("Todavía no hay premios.")),
+                el("td", { "data-label": "Estado" }, r.status === "delivered" ? pill("approved", `Entregado ${when(r.deliveredAt)}`) : r.status === "resent" ? pill("rejected", "Reenviado") : pill("pending", "Pendiente")),
+                el("td", { "data-label": "" }, r.status === "pending" || r.status === "delivered" ? btn("Reenviar", "btn--white", (b) => resend(b, { ids: [r.id] },
+                  r.status === "delivered" ? `Este premio ya figura entregado. ¿Mandarle OTRA mascota ${PET_NAME[r.tier]} a ${who(r)} (por si no le llegó)?` : `¿Reenviar esta mascota ${PET_NAME[r.tier]} a ${who(r)}?`)) : null)))))) : empty("Todavía no hay premios.")),
           el("section", { class: "box" }, el("h2", {}, "🏆 Quién más ganó (7 días)"),
             mm.rewards.topUsers.length ? el("div", { class: "tbl-wrap" }, el("table", { class: "tbl" },
               el("thead", {}, el("tr", {}, el("th", {}, "Jugador"), el("th", { class: "num-cell" }, "Anc."), el("th", { class: "num-cell" }, "Míticas"), el("th", { class: "num-cell" }, "Leg."), el("th", { class: "num-cell" }, "Total"))),
@@ -1605,6 +1632,7 @@
 
     const s = m.series;
     root.replaceChildren(head,
+      pendBox,
       el("div", { class: "split" }, el("section", { class: "box" }, el("h2", {}, "🎲 Tiradas por rareza"), tiersTbl), prizeBox),
       el("div", { class: "split split--even" },
         el("section", { class: "box" }, el("h2", {}, "📊 Tiradas por día"), dayBars(s.map((d) => ({ day: d.day, v: sumRolls(d) })), "Huevos abiertos en la página")),

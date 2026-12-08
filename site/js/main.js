@@ -383,6 +383,22 @@
 
   setMode(mode);
   renderMe();
+  // Límite diario por rareza: lo dice la API (/api/odds, mismo valor que aplica el servidor).
+  let limits = { legendary: 5, mythic: 5, ancestral: 2 };
+  const paintLimits = () => {
+    const names = { legendary: t("Legendaria", "Legendary"), mythic: t("Mítica", "Mythic"), ancestral: t("Ancestral", "Ancestral") };
+    const box = document.querySelector("[data-limits]");
+    if (box) box.textContent = ["legendary", "mythic", "ancestral"].map((k) => `${names[k]} ${limits[k]}`).join(" · ");
+    for (const m of document.querySelectorAll("[data-max]")) m.textContent = t(`máx. ${limits[m.dataset.max]}/día`, `max ${limits[m.dataset.max]}/day`);
+  };
+  fetch("/api/odds", { headers: { accept: "application/json" } }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+    if (!j) return;
+    for (const tier of j.tiers || []) if (tier.prize && Number.isFinite(tier.dailyMax)) limits[tier.key] = tier.dailyMax;
+    paintLimits();
+  }).catch(() => {});
+  paintLimits();
+  document.addEventListener("se:lang", paintLimits);
+
   // Cambio de idioma: repinta los textos que arma este script.
   document.addEventListener("se:lang", () => {
     renderMe();

@@ -2,7 +2,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { doRoll, gamePull, gameAck, gameRedeem, recordVisit, metrics, remainingToday, adminCreateCodes, adminListCodes, adminGift } from "./logic.js";
+import { doRoll, gamePull, gameAck, gameRedeem, recordVisit, metrics, remainingToday, adminCreateCodes, adminListCodes, adminGift, pendingRewards, adminResend } from "./logic.js";
+import { TIERS, PRIZE_TIERS } from "./config.js";
 import { searchPlayers } from "./roblox.js";
 import { safeEqual, verifyPassword, createSession, checkSession, getSession, deleteSession, readCookie, COOKIE, SESSION_MS, USER_COOKIE, USER_SESSION_MS } from "./auth.js";
 import { discordEnabled, authorizeUrl, fetchDiscordIdentity, rolesFrom, notifyMods, botEnabled, rolesForTier, rolesForStaff, setMemberRoles, diagnoseBot, listMembersWithRoles, getMember } from "./discord.js";
@@ -496,6 +497,11 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
       return ingestWeb(db, cfg, { body, visitor: visitorOf(req, today()), ua: req.headers["user-agent"], country });
     },
     // País e idioma sugerido por la IP (la página sale en español en países hispanohablantes, si no en inglés).
+    // Probabilidades y límite diario por cuenta de cada rareza (la portada los muestra tal cual).
+    "GET /api/odds": async () => ({
+      tiers: TIERS.map((t) => ({ key: t.key, pct: t.weight / 10_000, prize: PRIZE_TIERS.has(t.key), dailyMax: PRIZE_TIERS.has(t.key) ? (cfg.maxPerDay[t.key] ?? 0) : null })),
+      minLevel: cfg.minLevel,
+    }),
     "GET /api/geo": async (req) => {
       const ip = ipOf(req);
       if (!limits.geo.take(ip)) return { country: null, lang: null };
@@ -705,6 +711,15 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
         log.info(`[admin] ${out.codes.length} código(s) ${out.tier} generados por ${actor.name}`);
         C.audit(db, actor, "codes.create", null, { tier: out.tier, count: out.codes.length, expiresAt: out.expiresAt });
       }
+      return out;
+    },
+    // Premios pendientes con el motivo, y reenvío (copia nueva como regalo del staff).
+    "GET /api/admin/pending": async (req) => { requireAdmin(req); return { rewards: pendingRewards(db, cfg), minLevel: cfg.minLevel }; },
+    "POST /api/admin/reward/resend": async (req) => {
+      checkOrigin(req);
+      const actor = requireAdmin(req);
+      const out = adminResend(db, cfg, await readJson(req, 8_000));
+      if (out.resent) C.audit(db, actor, "gift.resend", `${out.resent} premio(s)`, { items: out.items.slice(0, 50) });
       return out;
     },
     "POST /api/admin/gift": async (req) => {
