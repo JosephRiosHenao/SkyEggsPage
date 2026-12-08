@@ -1,0 +1,92 @@
+# Diagnóstico y arreglo del acceso SSH al servidor (2026-12-08).
+# Se lanza a mano: Actions → "Servidor: diagnosticar SSH" → Run workflow.
+# Entra con la misma clave que el despliegue (que sí funciona) y revisa sshd, el firewall (ufw/iptables)
+# y fail2ban. El repo es PÚBLICO: los logs se ven, así que las IP salen enmascaradas y nunca se pide la tuya.
+name: "Servidor: diagnosticar SSH"
+
+on:
+  workflow_dispatch:
+    inputs:
+      accion:
+        description: "Qué hacer"
+        type: choice
+        default: diagnosticar
+        options:
+          - diagnosticar
+          - desbloquear   # quita los baneos de fail2ban en sshd y abre el 22/tcp si ufw está activo
+
+permissions:
+  contents: read
+
+jobs:
+  ssh:
+    name: SSH del servidor
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Revisar (y arreglar) por SSH
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          ACCION: ${{ inputs.accion }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          envs: ACCION
+          script: |
+            set +e
+            S=""; [ "$(id -u)" = 0 ] || S="sudo -n"
+            # Enmascara IPv4 (deja solo el primer octeto): el log es público.
+            m() { sed -E 's/\b([0-9]{1,3})\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\b/\1.x.x.x/g'; }
+            h() { echo; echo "==== $1 ===="; }
+
+            h "Servidor"
+            echo "usuario: $(id -un) · sudo: $([ -z "$S" ] && echo root || ($S true 2>/dev/null && echo sí || echo NO))"
+            uptime; df -h / | tail -1; free -m | sed -n 2p
+
+            h "Servicio SSH"
+            ($S systemctl is-active ssh 2>/dev/null || $S systemctl is-active sshd 2>/dev/null)
+            echo "¿Escucha en el puerto 22?: $($S ss -tlnp 2>/dev/null | grep -qE ':22\b' && echo sí || echo NO)"
+            $S ss -tlnp 2>/dev/null | grep -i sshd | awk '{print "escucha en", $4}' | m
+            $S sshd -T 2>/dev/null | grep -Ei '^(port|listenaddress|permitrootlogin|passwordauthentication|pubkeyauthentication|allowusers|allowgroups|denyusers|maxauthtries|maxstartups) ' | m
+            systemctl is-active ssh.socket >/dev/null 2>&1 && echo "Ojo: SSH arranca por ssh.socket (el puerto real lo marca el socket)"
+
+            h "Firewall: ufw"
+            if command -v ufw >/dev/null; then
+              $S ufw status verbose 2>&1 | grep -Ei 'status|estado|default|22|ssh|openssh|limit|deny' | m
+            else echo "ufw no instalado"; fi
+
+            h "Firewall: iptables / nftables (reglas del 22 y políticas)"
+            $S iptables -S 2>/dev/null | grep -Ei '^-P|dport 22|ssh|f2b|DROP|REJECT' | head -40 | m
+            $S nft list ruleset 2>/dev/null | grep -Ei 'policy|dport 22|ssh|f2b' | head -20 | m
+
+            h "fail2ban"
+            if command -v fail2ban-client >/dev/null; then
+              $S fail2ban-client status 2>&1 | m
+              for j in sshd ssh; do
+                $S fail2ban-client status "$j" 2>/dev/null | grep -Ei 'currently|total' && \
+                  echo "bantime=$($S fail2ban-client get $j bantime 2>/dev/null) findtime=$($S fail2ban-client get $j findtime 2>/dev/null) maxretry=$($S fail2ban-client get $j maxretry 2>/dev/null)"
+              done
+            else echo "fail2ban no instalado"; fi
+            command -v cscli >/dev/null && { echo "CrowdSec instalado:"; $S cscli decisions list 2>/dev/null | tail -n +3 | wc -l | xargs echo "decisiones activas:"; }
+
+            h "Intentos de SSH (últimas 24 h, resumen)"
+            LOG=$( (journalctl -u ssh -u sshd --since '-24h' --no-pager 2>/dev/null || $S cat /var/log/auth.log 2>/dev/null) )
+            echo "aceptados: $(echo "$LOG" | grep -c 'Accepted') · fallidos: $(echo "$LOG" | grep -Ec 'Failed password|Invalid user|authentication failure') · cortados: $(echo "$LOG" | grep -Ec 'Connection closed|Timeout before authentication|MaxStartups')"
+
+            if [ "$ACCION" = "desbloquear" ]; then
+              h "DESBLOQUEAR"
+              if command -v fail2ban-client >/dev/null; then
+                for j in sshd ssh; do $S fail2ban-client status "$j" >/dev/null 2>&1 && $S fail2ban-client set "$j" unbanip --all 2>/dev/null; done
+                $S fail2ban-client unban --all 2>&1 | m
+                echo "fail2ban: baneos quitados"
+              fi
+              command -v cscli >/dev/null && $S cscli decisions delete --all 2>&1 | tail -1
+              if command -v ufw >/dev/null && $S ufw status | grep -q 'Status: active'; then
+                $S ufw allow 22/tcp >/dev/null && echo "ufw: 22/tcp permitido"
+              fi
+              ($S systemctl is-active ssh >/dev/null 2>&1 || $S systemctl is-active sshd >/dev/null 2>&1) || { $S systemctl restart ssh 2>/dev/null || $S systemctl restart sshd; echo "SSH reiniciado"; }
+              echo "Listo. Prueba otra vez: ssh root@<servidor>"
+            fi
+            exit 0
