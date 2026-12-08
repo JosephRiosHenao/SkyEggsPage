@@ -102,10 +102,77 @@ ol, ul { padding: 0; list-style: none; }
 .nav__links { display: flex; gap: 1.4rem; margin-left: auto; font-weight: 700; }
 .nav__links a { text-decoration: none; padding: .2rem 0; border-bottom: 3px solid transparent; }
 .nav__links a:hover { border-color: var(--yema); }
-@media (max-width: 760px) {
-  .nav__links { display: none; }
-  .nav .btn { margin-left: auto; }
+/* Botones de la derecha (idioma, Jugar, ☰): los pone /js/nav.js */
+.nav__actions { display: flex; align-items: center; gap: .55rem; margin-left: auto; flex: none; }
+.nav__links + .nav__actions { margin-left: 0; }
+.nav__lang {
+  display: inline-flex; align-items: center; gap: 0; height: 40px; padding: 3px; cursor: pointer;
+  font: 800 .85rem/1 var(--body); color: var(--tinta); background: var(--blanco);
+  border: 3px solid var(--tinta); border-radius: 999px;
 }
+.nav__lang span { display: grid; place-items: center; min-width: 2.1rem; height: 100%; border-radius: 999px; }
+.nav__lang span.is-on { background: var(--yema); }
+.nav__burger {
+  display: none; place-items: center; width: 46px; height: 44px; flex: none; cursor: pointer;
+  background: var(--blanco); border: 3px solid var(--tinta); border-radius: 14px; box-shadow: 0 4px 0 var(--tinta);
+}
+.nav__burger:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--tinta); }
+.nav__burger-lines { display: grid; gap: 4px; }
+.nav__burger-lines i { display: block; width: 20px; height: 3px; border-radius: 3px; background: var(--tinta); }
+@media (max-width: 900px) {
+  .nav__links { display: none; }
+  .nav__burger { display: grid; }
+  .nav__links + .nav__actions, .nav__actions { margin-left: auto; }
+  /* Fija arriba: el menú siempre a mano al bajar por la página */
+  .nav { position: fixed; top: 0; margin-top: .6rem; gap: .6rem; padding: .45rem .5rem .45rem .8rem; transition: box-shadow .2s ease, background-color .2s ease; }
+  .nav.is-scrolled { background: rgba(255,255,255,.95); box-shadow: 0 6px 0 rgba(26,39,102,.18); }
+}
+@media (max-width: 480px) {
+  .nav__logo span { display: none; }
+  .nav__lang { height: 38px; }
+  .nav__lang span { min-width: 1.85rem; }
+  .nav .btn--sm { padding-inline: .8rem; }
+}
+
+/* Menú lateral (celular) */
+html.drawer-open { overflow: hidden; }
+.drawer__backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(26,39,102,.45); opacity: 0; transition: opacity .2s ease; }
+.drawer__backdrop.is-open { opacity: 1; }
+.drawer {
+  position: fixed; inset: 0 0 0 auto; z-index: 41; width: min(88vw, 360px);
+  display: flex; flex-direction: column; gap: .4rem; overflow-y: auto; overscroll-behavior: contain;
+  padding: 1rem 1rem 1.6rem; background: var(--blanco); color: var(--tinta);
+  border-left: 4px solid var(--tinta); border-radius: 26px 0 0 26px;
+  transform: translateX(105%); transition: transform .22s ease;
+}
+.drawer.is-open { transform: none; }
+.drawer__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .4rem; }
+.drawer__close {
+  width: 44px; height: 44px; cursor: pointer; font: 800 1.2rem/1 var(--body); color: var(--tinta);
+  background: #EAF6FF; border: 3px solid var(--tinta); border-radius: 14px;
+}
+.drawer__title { margin: .7rem 0 .2rem; font-size: .8rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--tinta-suave); }
+.drawer__list { display: grid; gap: .35rem; }
+.drawer__link {
+  display: flex; align-items: center; gap: .7rem; min-height: 50px; padding: .5rem .8rem;
+  font-weight: 800; font-size: 1.1rem; text-decoration: none; color: var(--tinta);
+  background: #F3F8FF; border: 3px solid transparent; border-radius: 16px;
+}
+.drawer__link:hover, .drawer__link:focus-visible { border-color: var(--tinta); }
+.drawer__link.is-current { background: #FFF2D2; border-color: var(--tinta); }
+.drawer__list--sections .drawer__link { min-height: 44px; font-size: 1rem; background: transparent; border-color: #DCE7F7; }
+.drawer__icon { display: grid; place-items: center; width: 2rem; height: 2rem; font-size: 1.15rem; }
+.drawer__langs { display: grid; grid-template-columns: 1fr 1fr; gap: .45rem; }
+.drawer__langbtn {
+  min-height: 46px; cursor: pointer; font: 800 1rem/1 var(--body); color: var(--tinta);
+  background: #F3F8FF; border: 3px solid #DCE7F7; border-radius: 14px;
+}
+.drawer__langbtn.is-on { background: var(--yema); border-color: var(--tinta); }
+.drawer__play { margin-top: 1rem; width: 100%; }
+@media (prefers-reduced-motion: reduce) { .drawer, .drawer__backdrop { transition: none; } }
+
+/* Idioma: en inglés se espera a traducir antes de mostrar (sin parpadeo en español) */
+html[data-lang="en"]:not(.i18n-ready) body { visibility: hidden; }
 
 /* ---------- Portada ---------- */
 .hero {
@@ -281,6 +348,81 @@ ol, ul { padding: 0; list-style: none; }
 /* Premio: buzón o código */
 .tag-legend { color: var(--yema); }
 .tag-mythic { color: var(--chicle); }
+.tag-ancestral { color: #00EBBE; text-shadow: 0 0 12px rgba(0,235,190,.55); }
+
+/* Tabla de probabilidades del huevo de la página */
+.odds { margin-top: 1.4rem; max-width: 30rem; }
+.odds__title { font-weight: 800; font-size: .95rem; color: #E7E2FF; margin-bottom: .45rem; }
+.odds__list { display: flex; flex-wrap: wrap; gap: .4rem; }
+.odds__item {
+  --c: #D7E3F4;
+  display: inline-flex; align-items: center; gap: .4rem; padding: .2rem .35rem .2rem .7rem;
+  font-weight: 800; font-size: .9rem; color: var(--blanco);
+  background: rgba(255,255,255,.07); border: 2px solid var(--c); border-radius: 999px;
+}
+.odds__item b { padding: .05rem .45rem; border-radius: 999px; background: var(--c); color: var(--tinta); font-size: .85rem; }
+.odds__item--uncommon { --c: #5BE07A; }
+.odds__item--rare { --c: #4FB4FF; }
+.odds__item--epic { --c: #C77DFF; }
+.odds__item--legendary { --c: #FFC21A; }
+.odds__item--mythic { --c: #FF6FAE; }
+.odds__item--ancestral { --c: #00EBBE; box-shadow: 0 0 14px rgba(0,235,190,.45); }
+.egg-result.is-ancestral .egg-result__tier {
+  background: linear-gradient(90deg, #0B3D5C, #00EBBE 45%, #FFD24A); -webkit-background-clip: text; background-clip: text; color: transparent;
+  text-shadow: none; filter: drop-shadow(0 4px 0 rgba(0,0,0,.35));
+}
+
+/* ---------- Huevos míticos (rareza nueva) ---------- */
+.myth {
+  position: relative; isolation: isolate; overflow: hidden; padding: 5rem 0 5.5rem; text-align: center; color: var(--blanco);
+  background:
+    radial-gradient(700px 380px at 18% 0%, rgba(255,120,60,.45), transparent 70%),
+    radial-gradient(800px 420px at 90% 100%, rgba(0,235,190,.28), transparent 70%),
+    linear-gradient(180deg, #3A0F2E 0%, #5B1630 45%, #2A0F3D 100%);
+}
+.myth__kicker {
+  display: inline-block; margin-bottom: .8rem; padding: .2rem .8rem; font-weight: 800; font-size: var(--t-sm);
+  color: var(--tinta); background: #FFB36B; border: 3px solid var(--tinta); border-radius: 999px; transform: rotate(-2deg);
+}
+.myth .section-title { text-shadow: 0 4px 0 rgba(0,0,0,.35); }
+.myth__lead { margin-inline: auto; max-width: 52ch; color: #FFE1D6; }
+.myth__lead b { color: #FFD24A; }
+.myth__lead .tag-ancestral { color: #00EBBE; }
+.myth__facts { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; margin-top: 1.6rem; }
+.myth__facts li {
+  display: inline-flex; align-items: center; gap: .5rem; padding: .35rem .9rem .35rem .45rem;
+  font-weight: 800; background: rgba(255,255,255,.1); border: 2px solid rgba(255,255,255,.3); border-radius: 999px;
+}
+.myth__facts b { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: rgba(0,0,0,.25); }
+.myth__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 1rem; margin-top: 2.4rem; }
+.myth__egg {
+  display: flex; flex-direction: column; align-items: center; gap: .5rem; padding: 1rem .6rem .9rem;
+  background: rgba(255,255,255,.08); border: 3px solid rgba(255,255,255,.18); border-radius: var(--radius-md);
+  transition: transform .15s ease, border-color .15s ease;
+}
+.myth__egg:hover { transform: translateY(-3px) rotate(-1deg); border-color: #FF8A5B; }
+.myth__pic {
+  position: relative; display: grid; place-items: center; width: 84px; height: 84px;
+}
+/* Huevo dibujado mientras no hay imagen del catálogo */
+.myth__pic:not(.has-img)::before {
+  content: ""; width: 54px; height: 70px; border-radius: 50% 50% 46% 46% / 60% 60% 40% 40%;
+  background: radial-gradient(circle at 35% 28%, #fff 0 10%, transparent 11%), linear-gradient(160deg, #FF8A5B, #E74C3C 55%, #7A1E48);
+  border: 3px solid var(--tinta); box-shadow: 0 0 22px rgba(255,120,60,.55);
+}
+.myth__egg:nth-child(3n+2) .myth__pic:not(.has-img)::before { background: radial-gradient(circle at 35% 28%, #fff 0 10%, transparent 11%), linear-gradient(160deg, #FFD24A, #E74C3C 60%, #5B1630); }
+.myth__egg:nth-child(3n) .myth__pic:not(.has-img)::before { background: radial-gradient(circle at 35% 28%, #fff 0 10%, transparent 11%), linear-gradient(160deg, #00EBBE, #E74C3C 60%, #3A0F2E); }
+.myth__pic img { width: 84px; height: 84px; object-fit: contain; filter: drop-shadow(0 6px 10px rgba(231,76,60,.55)); }
+.myth__name { font-weight: 800; font-size: .98rem; line-height: 1.15; }
+.myth__note { margin-top: 1.6rem; font-size: var(--t-sm); color: #FFC7B5; }
+@media (max-width: 560px) {
+  .myth { padding: 4rem 0 4.5rem; }
+  .myth__grid { grid-template-columns: repeat(3, 1fr); gap: .6rem; }
+  .myth__egg { padding: .7rem .3rem; }
+  .myth__pic, .myth__pic img { width: 64px; height: 64px; }
+  .myth__name { font-size: .85rem; }
+  .myth__facts li { font-size: .9rem; }
+}
 .prize {
   margin-top: 1.6rem; max-width: 30rem;
   background: rgba(255,255,255,.07); border: 3px solid rgba(255,255,255,.18);
@@ -462,3 +604,9 @@ ol, ul { padding: 0; list-style: none; }
 .cc__roblox { margin-top: auto; font-weight: 800; font-size: var(--t-sm); color: var(--tinta-suave); }
 .cc__cta { margin-top: .6rem; font-weight: 800; }
 .cc__cta a { color: var(--tinta); }
+@media (max-width: 860px) {
+  .odds { margin-inline: auto; }
+  .odds__list { justify-content: center; }
+}
+/* Anclas (#huevo…) sin quedar debajo de la barra fija del celular */
+@media (max-width: 900px) { main section[id] { scroll-margin-top: 84px; } }

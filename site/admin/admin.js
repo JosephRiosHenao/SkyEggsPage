@@ -4,14 +4,15 @@
   const fmt = new Intl.NumberFormat("es-CO");
   const n = (v) => fmt.format(v || 0);
   const TIERS = [
-    ["common", "Común", "#9AA7BD", 80],
-    ["uncommon", "Poco común", "#3FC35A", 15],
-    ["rare", "Raro", "#4FB4FF", 4],
-    ["epic", "Épico", "#C77DFF", 0.75],
-    ["legendary", "Legendario", "#FFC21A", 0.2],
-    ["mythic", "Mítico", "#FF6FAE", 0.05],
+    ["common", "Común", "#9AA7BD", 40],
+    ["uncommon", "Poco común", "#3FC35A", 20],
+    ["rare", "Raro", "#4FB4FF", 13],
+    ["epic", "Épico", "#C77DFF", 8],
+    ["legendary", "Legendario", "#FFC21A", 8],
+    ["mythic", "Mítico", "#FF6FAE", 6],
+    ["ancestral", "Ancestral", "#00C9A3", 5],
   ];
-  const PET_NAME = { common: "común", uncommon: "poco común", rare: "rara", epic: "épica", legendary: "legendaria", mythic: "mítica" };
+  const PET_NAME = { common: "común", uncommon: "poco común", rare: "rara", epic: "épica", legendary: "legendaria", mythic: "mítica", ancestral: "ancestral" };
   const TIER_NAME = Object.fromEntries(TIERS.map((t) => [t[0], t[1]]));
   const TIER_COLOR = Object.fromEntries(TIERS.map((t) => [t[0], t[2]]));
 
@@ -134,14 +135,14 @@
     }
     const lastPull = m.connections.lastServerPull;
     const gameAlive = lastPull && Date.now() - lastPull < 10 * 60_000;
-    $("meta").textContent = `Hoy: ${m.today} (hora de Colombia) · actualizado ${when(m.generatedAt)} · límites por día: ${m.limits.maxPerDay.mythic} míticas, ${m.limits.maxPerDay.legendary} legendarias · nivel mínimo ${m.limits.minLevel} · códigos vencen en ${m.limits.codeTtlHours} h · juego ${gameAlive ? "conectado" : "sin señal en los últimos 10 min"} (última: ${when(lastPull)})`;
+    $("meta").textContent = `Hoy: ${m.today} (hora de Colombia) · actualizado ${when(m.generatedAt)} · límites por día: ${m.limits.maxPerDay.ancestral ?? 0} ancestrales, ${m.limits.maxPerDay.mythic} míticas, ${m.limits.maxPerDay.legendary} legendarias · nivel mínimo ${m.limits.minLevel} · códigos vencen en ${m.limits.codeTtlHours} h · juego ${gameAlive ? "conectado" : "sin señal en los últimos 10 min"} (última: ${when(lastPull)})`;
 
     $("tiles").replaceChildren(
       tile("Tiradas hoy", n(m.rolls.today), `${n(m.rolls.total)} en total`),
       tile("Visitantes hoy", n(m.connections.visitorsToday), `${n(m.connections.visitorsRange)} en el periodo`),
       tile("Jugadores en el juego hoy", n(m.connections.playersToday), `${n(m.connections.serversToday)} servidores · ${n(m.connections.playersKnown)} conocidos`),
       tile("Premios entregados hoy", n(m.rewards.deliveredToday), `${n(m.rewards.pending)} pendientes`),
-      tile("Míticas hoy", n(m.rolls.byTierToday.mythic), `${n(m.rolls.byTierToday.legendary)} legendarias`),
+      tile("Míticas hoy", n(m.rolls.byTierToday.mythic), `${n(m.rolls.byTierToday.ancestral)} ancestrales · ${n(m.rolls.byTierToday.legendary)} legendarias`),
       tile("Tiradas con tope", n(m.rolls.cappedTotal), "ganó pero ya tenía el máximo del día"),
     );
 
@@ -151,7 +152,7 @@
       el("td", { class: "num" }, n(m.rolls.byTierToday[k])),
       el("td", { class: "num" }, n(m.rolls.byTierRange[k])),
       el("td", { class: "num" }, n(m.rolls.byTierAll[k])),
-      el("td", { class: "num" }, totalAll ? `${((100 * m.rolls.byTierAll[k]) / totalAll).toFixed(k === "mythic" || k === "legendary" ? 3 : 2)}%` : "—"),
+      el("td", { class: "num" }, totalAll ? `${((100 * m.rolls.byTierAll[k]) / totalAll).toFixed(2)}%` : "—"),
       el("td", { class: "num" }, `${exp}%`),
     )));
     $("tier-note").textContent = `Modo buzón: ${n(m.rolls.byMode.user)} tiradas · modo código: ${n(m.rolls.byMode.code)} tiradas.`;

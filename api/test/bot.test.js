@@ -337,3 +337,20 @@ test("HTTP: /api/game/event-portal pide la clave del juego", async () => {
     assert.equal((await r.json()).sent, true);
   } finally { srv.close(); }
 });
+
+test("alerta de huevo absurdo MÍTICO: roja, con aviso de huevo frágil y Ancestral", async () => {
+  const db = openDb(":memory:"); const c = cfg(); const net = fakeNet();
+  const out = await receiveEggAlert(db, c, {
+    key: "job-m:1", asset: "Glitched Egg", rarity: "Mythic", size: "absurdo", weight: 650, place: "Level6", jobId: "job-m", placeId: 77372347150746, players: 3, maxPlayers: 12,
+    i18n: { en: { asset: "Glitched Egg", rarity: "Mythic", place: "Beach" } },
+  }, net.fetchImpl, silent);
+  assert.equal(out.ok, true);
+  await wait(60);
+  const p = JSON.parse(net.calls.find((x) => x.method === "POST" && x.url.includes(`/channels/${c.discord.eggChannel}/messages`)).body);
+  assert.equal(p.content, "<@&1567693893963612250> 🔴 **MYTHIC ABSURD egg** on **Beach**! 💥 Fragile, hurry!");
+  const e = p.embeds[0];
+  assert.equal(e.color, 0xe74c3c);
+  assert.equal(e.title, "🔴 Glitched Egg");
+  assert.match(e.description, /🔴 Mythic · ⚖️ \*\*650 kg\*\*/);
+  assert.match(e.description, /Fragile!.*Ancestral/);
+});

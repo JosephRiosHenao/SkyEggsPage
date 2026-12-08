@@ -26,6 +26,7 @@ import { announceVideo, refreshVideoMessage, handleVideoButton, resendVideo } fr
 import { receiveEggAlert, updateEggAlert, handleEggButton, expireOldAlerts, refreshEggMessage, resendEggAlert } from "./eggAlerts.js";
 import { receivePortalNotice, closePortalMessage } from "./eventPortal.js";
 import { saveCatalog, catalog, assetImage, syncAssets, assetStatus } from "./assets.js";
+import { ingest as ingestWeb, recordHit, webReport, countryOf, langForCountry, purgeWebStats } from "./webstats.js";
 
 // Límite simple por clave (ventana deslizante en memoria).
 export class Limiter {
@@ -181,6 +182,7 @@ export function startLifecycle({ db, cfg, fetchImpl = fetch, log = console }) {
     try {
       // Imágenes del catálogo que faltan (las nuevas de cada update del juego).
       syncAssets(db, cfg, fetchImpl, log).catch(() => {});
+      try { purgeWebStats(db); } catch (e) { log.warn(`[web] limpieza: ${e.message}`); }
       const out = evaluateCreators(db, cfg);
       if (out.changes.length || out.warnings) {
         log.info(`[creadores] ${out.changes.length} cambio(s) de rango, ${out.warnings} aviso(s)`);
@@ -226,6 +228,8 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     upload: new Limiter(30, 3_600_000),
     creator: new Limiter(60, 60_000),
     publicList: new Limiter(30, 60_000),
+    track: new Limiter(120, 60_000),
+    geo: new Limiter(30, 60_000),
   };
   const ipOf = (req) => String(req.headers[cfg.ipHeader] || req.socket.remoteAddress || "?").split(",")[0].trim().slice(0, 64);
   // Identificador de visitante no reversible (cambia cada día).
@@ -481,6 +485,32 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
       return { ok: true };
     },
 
+    // ----- Métricas de la página (webstats.js) -----
+    // Eventos del navegador (/js/track.js, sendBeacon). Nunca falla hacia el visitante.
+    "POST /api/t": async (req) => {
+      checkOrigin(req);
+      const ip = ipOf(req);
+      const body = await readJson(req, 16_000);
+      if (!limits.track.take(ip)) return { ok: false, error: "slow_down" };
+      const country = await countryOf(cfg, ip, req.headers, fetchImpl).catch(() => null);
+      return ingestWeb(db, cfg, { body, visitor: visitorOf(req, today()), ua: req.headers["user-agent"], country });
+    },
+    // País e idioma sugerido por la IP (la página sale en español en países hispanohablantes, si no en inglés).
+    "GET /api/geo": async (req) => {
+      const ip = ipOf(req);
+      if (!limits.geo.take(ip)) return { country: null, lang: null };
+      const country = await countryOf(cfg, ip, req.headers, fetchImpl).catch(() => null);
+      return { country, lang: langForCountry(country) };
+    },
+    // Espejo de nginx: cada página pedida (también bots que no ejecutan JS). Solo desde nginx dentro de la
+    // red de Docker: lo que llega por Traefik siempre trae X-Forwarded-For / X-Real-Ip y se descarta.
+    ...Object.fromEntries(["GET", "HEAD", "POST"].map((m) => [`${m} /api/_hit`, async (req) => {
+      const h = req.headers;
+      if (h["x-forwarded-for"] || h["x-real-ip"] || h["x-se-mirror"] !== "1") throw new HttpError(404, "not_found");
+      recordHit(db, cfg, { path: h["x-hit-uri"], method: h["x-hit-method"], ip: String(h["x-hit-ip"] || "?").split(",")[0].trim(), ua: h["x-hit-ua"], ref: h["x-hit-ref"] });
+      return { ok: true };
+    }])),
+
     "GET /api/players/search": async (req, url) => {
       if (!limits.search.take(ipOf(req))) throw new HttpError(429, "slow_down");
       return searchPlayers(db, url.searchParams.get("q") || "", { fetchImpl, timeoutMs: cfg.robloxTimeoutMs, onlyPlayed: url.searchParams.get("played") === "1" });
@@ -542,9 +572,12 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     // Prueba: alerta [STUDIO] con un huevo del catálogo (o el último que salió).
     "POST /api/mod/bot/test-egg": async (req) => {
       checkOrigin(req); const a = requireAdmin(req);
-      const egg = db.prepare("SELECT * FROM game_assets WHERE kind = 'egg' ORDER BY RANDOM() LIMIT 1").get();
+      // { mythic: true } = prueba con un huevo Mythic (aviso rojo de huevo frágil).
+      const b = await readJson(req, 256).catch(() => ({}));
+      const mythic = b?.mythic === true;
+      const egg = db.prepare(`SELECT * FROM game_assets WHERE kind = 'egg' ${mythic ? "AND rarity = 'Mythic'" : ""} ORDER BY RANDOM() LIMIT 1`).get();
       const out = await receiveEggAlert(db, cfg, {
-        key: `test:${Date.now()}`, studio: true, asset: egg?.name || "Moon Egg", rarity: egg?.rarity || "Legendary", size: "absurdo",
+        key: `test:${Date.now()}`, studio: true, asset: egg?.name || (mythic ? "Christmas Egg" : "Moon Egg"), rarity: egg?.rarity || (mythic ? "Mythic" : "Legendary"), size: "absurdo",
         weight: 777, value: 1_000_000, place: "Prueba", iconId: egg?.asset_id || null, jobId: "studio", players: 1, maxPlayers: 12,
         i18n: { es: { place: "Prueba desde el panel" }, en: { place: "Test from the panel" }, pt: { place: "Teste do painel" } },
       }, fetchImpl, log);
@@ -658,6 +691,10 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     "GET /api/admin/metrics": async (req, url) => {
       requireAdmin(req);
       return metrics(db, cfg, Number(url.searchParams.get("days")) || 30);
+    },
+    "GET /api/admin/web": async (req, url) => {
+      requireAdmin(req);
+      return webReport(db, cfg, Number(url.searchParams.get("days")) || 30);
     },
     "GET /api/admin/codes": async (req) => { requireAdmin(req); return { codes: adminListCodes(db) }; },
     "POST /api/admin/codes": async (req) => {

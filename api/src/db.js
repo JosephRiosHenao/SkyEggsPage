@@ -440,6 +440,28 @@ export function openDb(path) {
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS review_posts_ref ON review_posts(kind, ref, status);
+    -- Métricas de la página (2026-12-08, webstats.js): sesiones y eventos que manda /js/track.js
+    -- y visitas que ve nginx (incluye bots que no ejecutan JS). Sin IP en claro.
+    CREATE TABLE IF NOT EXISTS web_sessions (
+      id TEXT PRIMARY KEY, visitor TEXT, day TEXT NOT NULL, started_at INTEGER NOT NULL, last_at INTEGER NOT NULL,
+      country TEXT, lang TEXT, page_lang TEXT, device TEXT, browser TEXT, os TEXT,
+      ref_host TEXT, utm_source TEXT, utm_medium TEXT, utm_campaign TEXT,
+      landing TEXT, last_path TEXT, pages INTEGER NOT NULL DEFAULT 0, events INTEGER NOT NULL DEFAULT 0,
+      clicks INTEGER NOT NULL DEFAULT 0, engaged_ms INTEGER NOT NULL DEFAULT 0, max_scroll INTEGER NOT NULL DEFAULT 0,
+      errors INTEGER NOT NULL DEFAULT 0, is_return INTEGER NOT NULL DEFAULT 0, bot TEXT
+    );
+    CREATE INDEX IF NOT EXISTS web_sessions_day ON web_sessions(day);
+    CREATE TABLE IF NOT EXISTS web_events (
+      id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, day TEXT NOT NULL, session_id TEXT NOT NULL,
+      type TEXT NOT NULL, path TEXT, target TEXT, value REAL, meta TEXT
+    );
+    CREATE INDEX IF NOT EXISTS web_events_day ON web_events(day, type);
+    CREATE INDEX IF NOT EXISTS web_events_session ON web_events(session_id);
+    CREATE TABLE IF NOT EXISTS web_hits (
+      id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, day TEXT NOT NULL, path TEXT NOT NULL, method TEXT,
+      ip_hash TEXT, ua TEXT, bot TEXT, kind TEXT NOT NULL, ref_host TEXT
+    );
+    CREATE INDEX IF NOT EXISTS web_hits_day ON web_hits(day, bot);
     -- Bienvenida del programa (modal con videos): se confirma una sola vez por programa (2026-11-24).
     CREATE TABLE IF NOT EXISTS onboarding (
       discord_id TEXT NOT NULL, program TEXT NOT NULL,   -- creator | staff

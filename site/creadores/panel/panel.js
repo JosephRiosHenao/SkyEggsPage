@@ -206,7 +206,7 @@
         isMod() && ["staff-ascensos", "Ascensos", "⬆️", st.promotions], isMod() && ["staff-antiguos", "Staff antiguo", "⏳"],
         !staffRank() && ["staff-guia", "Guía del staff", "🛡️"]] },
       { title: "Administración", show: isModJr(), items: [isAdmin() && ["admin-staff-ajustes", "Ajustes del staff", "⚙️"], !isAdmin() && ["admin-staff-ajustes", "Reglas del staff", "⚙️"],
-        isAdmin() && ["admin-suerte", "Prueba tu suerte", "🥚"], isAdmin() && ["admin-relink", "Re-vincular Discord", "🔁"], isMod() && ["admin-discord", "Bot de Discord", "🤖"], isMod() && ["mod-registro", "Registro", "🗂️"]] },
+        isAdmin() && ["admin-web", "Métricas de la página", "📈"], isAdmin() && ["admin-suerte", "Prueba tu suerte", "🥚"], isAdmin() && ["admin-relink", "Re-vincular Discord", "🔁"], isMod() && ["admin-discord", "Bot de Discord", "🤖"], isMod() && ["mod-registro", "Registro", "🗂️"]] },
     ].filter((g) => g.show !== false).map((g) => ({ ...g, items: g.items.filter(Boolean) })).filter((g) => g.items.length);
   }
   const allowedKeys = () => navGroups().flatMap((g) => g.items.map((i) => i[0]));
@@ -542,6 +542,7 @@
     "staff-ascensos": modPage((b) => staffPromotions(b), "Ascenso a Moderator Jr: lo aprueba un Moderator o el Admin. A Moderator: solo el Admin."),
     "staff-antiguos": modPage((b) => staffLegacy(b)),
     "admin-suerte": async (s) => adminLuck(s),
+    "admin-web": async (s) => webMetrics(s),
     "admin-relink": modPage((b) => adminRelink(b), "Si alguien perdió el acceso a su Discord, genera un enlace privado: con él vincula su Discord nuevo y conserva todo lo que tenía."),
     "admin-discord": modPage((b) => adminDiscord(b), "Comprueba paso a paso que el bot pueda poner y quitar roles."),
   };
@@ -1416,15 +1417,369 @@
   }
 
   // ---------- Administración ----------
-  async function adminLuck(s) {
-    // El panel de métricas de "Prueba tu suerte" dentro del panel (misma sesión de Discord con rol admin).
-    const frame = el("iframe", { class: "embed", src: "/admin/?embed=1", title: "Prueba tu suerte: métricas, códigos y regalos" });
-    window.addEventListener("message", function onMsg(ev) {
-      if (ev.origin !== location.origin || !ev.data || ev.data.type !== "se-admin-height") return;
-      if (!frame.isConnected) return window.removeEventListener("message", onMsg);
-      frame.style.height = `${Math.max(600, Number(ev.data.height) || 0) + 20}px`;
+  // ---------- Gráficas y listas compartidas (Prueba tu suerte y Métricas de la página) ----------
+  // Barras por día (una serie), mismo estilo que "Vistas por semana". El último día va en amarillo.
+  function dayBars(points, label, unit = "") {
+    const max = Math.max(1, ...points.map((p) => p.v));
+    const every = Math.ceil(points.length / 10);
+    const fig = el("figure", { class: "bars bars--days" }, el("figcaption", { class: "small muted" }, label));
+    const row = el("div", { class: "bars__row", role: "img", "aria-label": `${label}: ${points.map((p) => `${p.day} ${n(p.v)}`).join("; ")}` });
+    points.forEach((p, i) => {
+      const bar = el("div", { class: "bars__bar", "data-h": p.v ? Math.max(3, (p.v / max) * 100) : 1, title: `${p.day}: ${n(p.v)}${unit}` });
+      const showLbl = i === points.length - 1 || (i % every === 0 && points.length - 1 - i >= every / 2);
+      row.append(el("div", { class: "bars__col" }, el("span", { class: "bars__val" }, points.length <= 14 && p.v ? n(p.v) : ""), bar,
+        el("span", { class: "bars__lbl" }, showLbl ? (p.label || p.day.slice(5).replace("-", "/")) : "")));
     });
-    s.replaceChildren(el("div", { class: "box box--flush" }, frame));
+    if (!points.some((p) => p.v)) fig.append(el("p", { class: "empty" }, "Sin datos en este periodo"));
+    else fig.append(row);
+    requestAnimationFrame(() => { for (const b of row.querySelectorAll(".bars__bar")) b.style.height = `${b.dataset.h}%`; });
+    return fig;
+  }
+  // Lista con barra horizontal: [{ label, value, sub? }]. total = 100 % de la barra (por defecto, el mayor).
+  function hlist(rows, { total, fmtValue = (v) => n(v), empty: emptyText = "Sin datos todavía.", color } = {}) {
+    if (!rows.length) return empty(emptyText);
+    const max = total || Math.max(1, ...rows.map((r) => r.value));
+    return el("ul", { class: "hlist" }, ...rows.map((r) => {
+      const fill = el("span", { class: "hlist__fill" });
+      fill.style.width = `${Math.max(1.5, Math.min(100, (r.value / max) * 100))}%`;
+      if (r.color || color) fill.style.background = r.color || color;
+      return el("li", { class: "hlist__row", title: r.title || null },
+        el("span", { class: "hlist__label" }, r.label, r.sub ? el("small", {}, r.sub) : null),
+        el("span", { class: "hlist__bar", "aria-hidden": "true" }, fill),
+        el("strong", { class: "hlist__val" }, fmtValue(r.value, r)));
+    }));
+  }
+  const pct = (v, d = 0) => `${(100 * (v || 0)).toLocaleString("es-CO", { maximumFractionDigits: d, minimumFractionDigits: d })}%`;
+  const secs = (v) => { const s2 = Math.round(v || 0); return s2 < 60 ? `${s2} s` : `${Math.floor(s2 / 60)} min ${s2 % 60 ? `${s2 % 60} s` : ""}`.trim(); };
+  const periodSelect = (value, onChange) => {
+    const sel = el("select", { "aria-label": "Periodo" }, ...[["1", "Hoy"], ["7", "7 días"], ["30", "30 días"], ["90", "90 días"]].map(([v, t]) => el("option", { value: v, selected: v === String(value) }, t)));
+    sel.addEventListener("change", () => onChange(Number(sel.value)));
+    return sel;
+  };
+
+  // ---------- Administración: Prueba tu suerte ----------
+  // Antes era un iframe con el panel viejo (/admin/); ahora se arma aquí con las mismas tarjetas, fichas y
+  // tablas que el resto del panel (pedido del dueño 2026-12-08). /admin/ sigue existiendo (login con contraseña).
+  const LUCK_TIERS = [
+    ["common", "Común", "#9AA7BD", 40], ["uncommon", "Poco común", "#3FC35A", 20], ["rare", "Raro", "#4FB4FF", 13], ["epic", "Épico", "#C77DFF", 8],
+    ["legendary", "Legendario", "#FFC21A", 8], ["mythic", "Mítico", "#FF6FAE", 6], ["ancestral", "Ancestral", "#00C9A3", 5],
+  ];
+  const LUCK_NAME = Object.fromEntries(LUCK_TIERS.map((t) => [t[0], t[1]]));
+  const LUCK_COLOR = Object.fromEntries(LUCK_TIERS.map((t) => [t[0], t[2]]));
+  const PET_NAME = { common: "común", uncommon: "poco común", rare: "rara", epic: "épica", legendary: "legendaria", mythic: "mítica", ancestral: "ancestral" };
+  const tierTag = (k) => { const c = el("span", { class: "tierchip tierchip--sm" }, LUCK_NAME[k] || k); c.style.setProperty("--tier", LUCK_COLOR[k] || "#999"); return c; };
+  let luckDays = 30;
+
+  async function adminLuck(root) {
+    const [m, codesRes] = await Promise.all([api(`/api/admin/metrics?days=${luckDays}`), api("/api/admin/codes")]);
+    const codes = codesRes.codes || [];
+    const gameAlive = m.connections.lastServerPull && Date.now() - m.connections.lastServerPull < 10 * 60_000;
+    const lim = m.limits.maxPerDay;
+    const totalAll = Object.values(m.rolls.byTierAll).reduce((a, b) => a + b, 0);
+    const sumRolls = (d) => Object.values(d.rolls).reduce((a, b) => a + b, 0);
+    const refresh = () => show(current);
+
+    const head = el("section", { class: "box" },
+      el("div", { class: "box-head" },
+        el("div", {}, el("h2", {}, "🥚 Prueba tu suerte"),
+          el("p", { class: "muted small" }, `Hoy ${m.today} (hora de Colombia) · actualizado ${when(m.generatedAt)}`)),
+        el("div", { class: "form-actions box-head__tools" }, periodSelect(luckDays, (d) => { luckDays = d; refresh(); }), btn("Actualizar", "btn--white", refresh),
+          el("a", { class: "btn btn--mini btn--white", href: "/admin/", target: "_blank", rel: "noopener" }, "Panel con contraseña ↗"))),
+      el("div", { class: "rules" }, pill(gameAlive ? "approved" : "rejected", gameAlive ? "Juego conectado" : "Juego sin señal (10 min)"),
+        `Última señal ${when(m.connections.lastServerPull)} · por día y cuenta: ${lim.ancestral ?? 0} ancestrales, ${lim.mythic} míticas, ${lim.legendary} legendarias · nivel mínimo ${m.limits.minLevel} · códigos vencen en ${m.limits.codeTtlHours} h`),
+      el("div", { class: "tiles tiles--4" },
+        tile(n(m.rolls.today), `tiradas hoy · ${n(m.rolls.total)} en total`),
+        tile(n(m.connections.visitorsToday), `visitantes hoy · ${n(m.connections.visitorsRange)} en el periodo`),
+        tile(n(m.connections.playersToday), `jugadores en el juego hoy · ${n(m.connections.serversToday)} servidores`),
+        tile(n(m.rewards.deliveredToday), `premios entregados hoy · ${n(m.rewards.pending)} pendientes`, m.rewards.pending > 20 ? "warn" : null),
+        tile(n(m.rolls.byTierToday.ancestral), "ancestrales hoy", "good"),
+        tile(n(m.rolls.byTierToday.mythic), `míticas hoy · ${n(m.rolls.byTierToday.legendary)} legendarias`),
+        tile(n(m.rolls.cappedTotal), "ganaron pero ya tenían el tope del día"),
+        tile(n(m.codes.active), `códigos activos · ${n(m.codes.redeemed)} canjeados`)));
+
+    const tiersTbl = el("div", { class: "tbl-wrap" }, el("table", { class: "tbl" },
+      el("thead", {}, el("tr", {}, el("th", {}, "Rareza"), el("th", { class: "num-cell" }, "Hoy"), el("th", { class: "num-cell" }, "Periodo"),
+        el("th", { class: "num-cell" }, "Total"), el("th", { class: "num-cell" }, "% real"), el("th", { class: "num-cell" }, "% esperado"))),
+      el("tbody", {}, ...LUCK_TIERS.map(([k, , , exp]) => el("tr", {},
+        el("td", {}, tierTag(k)),
+        el("td", { class: "num-cell" }, n(m.rolls.byTierToday[k])), el("td", { class: "num-cell" }, n(m.rolls.byTierRange[k])),
+        el("td", { class: "num-cell" }, n(m.rolls.byTierAll[k])),
+        el("td", { class: "num-cell" }, totalAll ? `${((100 * (m.rolls.byTierAll[k] || 0)) / totalAll).toFixed(2)}%` : "—"),
+        el("td", { class: "num-cell" }, `${exp}%`))))));
+    const prizeBox = el("section", { class: "box" }, el("h2", {}, "🎁 Códigos y premios"),
+      el("div", { class: "tiles" },
+        tile(n(m.codes.issued), "códigos generados"), tile(n(m.codes.redeemed), "canjeados"), tile(n(m.codes.expired), "vencidos"),
+        tile(n(m.rewards.delivered), "premios entregados"), tile(n(m.rewards.bySource.user), "por buzón"), tile(n(m.rewards.bySource.code), "por código")),
+      el("div", { class: "tiers" }, ...["ancestral", "mythic", "legendary"].map((k) => {
+        const c = el("span", { class: "tierchip" }, el("b", {}, n(m.rewards.byTier[k])), `${LUCK_NAME[k]} ganadas`);
+        c.style.setProperty("--tier", LUCK_COLOR[k]); return c;
+      })),
+      el("p", { class: "hint mt" }, `Modo buzón: ${n(m.rolls.byMode.user)} tiradas · modo código: ${n(m.rolls.byMode.code)} tiradas.`));
+
+    // ---- Acciones: códigos y regalos ----
+    const tierOptions = (list) => list.map((k) => el("option", { value: k }, `${LUCK_NAME[k]}${k === "ancestral" ? " 💠" : ""}`));
+    const codeTier = el("select", { "aria-label": "Rareza" }, ...tierOptions(["ancestral", "mythic", "legendary"]));
+    const codeCount = el("input", { type: "number", min: "1", max: "50", value: "1", "aria-label": "Cantidad" });
+    const codeDays = el("input", { type: "number", min: "1", max: "30", value: "7", "aria-label": "Vence en días" });
+    const codeOut = el("div");
+    const pretty = (c) => `${c.slice(0, 3)}-${c.slice(3, 8)}-${c.slice(8)}`;
+    const codeBox = el("section", { class: "box" }, el("h2", {}, "🎟️ Generar códigos"),
+      el("p", { class: "hint" }, "Para sorteos o Discord. Un solo uso, no piden nivel ni cuentan para el tope diario. Se canjean en Tienda → Códigos."),
+      el("div", { class: "form-actions mt" },
+        el("label", { class: "field" }, el("span", {}, "Rareza"), codeTier), el("label", { class: "field" }, el("span", {}, "Cantidad"), codeCount),
+        el("label", { class: "field" }, el("span", {}, "Vence en (días)"), codeDays),
+        btn("Generar", "btn--yolk", (b) => act(b, () => api("/api/admin/codes", { tier: codeTier.value, count: Number(codeCount.value), days: Number(codeDays.value) }), (o) => `${o.codes.length} código(s) ${LUCK_NAME[o.tier].toLowerCase()} listos.`, (o) => {
+          const ta = el("textarea", { class: "wide codes-out", rows: String(Math.min(10, Math.max(2, o.codes.length))), readonly: true, "aria-label": "Códigos generados" }, o.codes.map(pretty).join("\n"));
+          codeOut.replaceChildren(ta, el("div", { class: "form-actions mt" }, btn("Copiar todos", "btn--white", async (b2) => {
+            try { await navigator.clipboard.writeText(ta.value); b2.textContent = "¡Copiados!"; } catch { ta.select(); b2.textContent = "Cópialos con Ctrl+C"; }
+          })));
+          refreshTables();
+        }))),
+      codeOut);
+
+    let giftTarget = null;
+    const giftQ = el("input", { class: "wide", placeholder: "Usuario o nombre visible (mín. 3 letras)", maxlength: "32", "aria-label": "Jugador" });
+    const giftPicks = el("div", { class: "list" });
+    const giftTier = el("select", { "aria-label": "Mascota" }, ...tierOptions(["ancestral", "mythic", "legendary", "epic", "rare", "uncommon", "common"]));
+    const giftCount = el("input", { type: "number", min: "1", max: "10", value: "1", "aria-label": "Cantidad" });
+    const giftForm = el("div", { hidden: true });
+    const giftTo = el("p", { class: "small" });
+    const doSearch = async (b) => {
+      const q = giftQ.value.trim();
+      if (q.length < 3) return flash("Escribe al menos 3 letras.", "bad");
+      await act(b, () => api(`/api/players/search?q=${encodeURIComponent(q)}`), null, (r) => {
+        giftForm.hidden = true; giftTarget = null;
+        giftPicks.replaceChildren(...(r.players.length ? r.players.map((p) => el("article", { class: "item" },
+          el("div", { class: "item__head" },
+            el("span", { class: "item__title" }, `${p.displayName} `, el("span", { class: "muted small" }, `@${p.name}${p.played ? " · juega Sky Eggs" : " · nunca entró al juego"}`)),
+            btn("Elegir", "btn--yolk", () => { giftTarget = p; giftPicks.replaceChildren(); giftTo.textContent = `Para: ${p.displayName} (@${p.name}) · id ${p.userId}`; giftForm.hidden = false; })))) : [empty("No se encontró esa cuenta.")]));
+      });
+    };
+    giftQ.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doSearch(searchBtn); } });
+    const searchBtn = btn("Buscar", "btn--white", doSearch);
+    giftForm.append(giftTo, el("div", { class: "form-actions" }, el("label", { class: "field" }, el("span", {}, "Mascota"), giftTier), el("label", { class: "field" }, el("span", {}, "Cantidad"), giftCount),
+      btn("Enviar al buzón", "btn--yolk", (b) => {
+        if (!giftTarget) return;
+        const c = Number(giftCount.value);
+        const what = `${c} mascota${c > 1 ? "s" : ""} ${PET_NAME[giftTier.value]}${c > 1 && !PET_NAME[giftTier.value].endsWith("n") ? "s" : ""}`;
+        if (!window.confirm(`¿Enviar ${what} a @${giftTarget.name}?`)) return;
+        return act(b, () => api("/api/admin/gift", { userId: giftTarget.userId, tier: giftTier.value, count: c }),
+          (o) => `Enviado: ${what} para @${o.player.name}. ${o.player.played ? "Le llega en menos de un minuto si está conectado." : "Le llegará cuando entre al juego."}`, refreshTables);
+      })));
+    const giftBox = el("section", { class: "box" }, el("h2", {}, "🎁 Enviar regalo a un jugador"),
+      el("p", { class: "hint" }, "Una tirada de mascota de esa rareza en su buzón. Llega aunque no tenga el nivel mínimo y no gasta su tope diario."),
+      el("div", { class: "form-actions mt" }, giftQ, searchBtn), giftPicks, giftForm);
+
+    // ---- Tablas ----
+    const tablesBox = el("div");
+    const who = (r) => (r.name ? (r.displayName && r.displayName !== r.name ? `${r.displayName} (@${r.name})` : `@${r.name}`) : `#${r.userId}`);
+    const paintTables = (mm, cc) => {
+      const st = { active: ["pending", "Activo"], redeemed: ["approved", "Canjeado"], expired: ["rejected", "Vencido"] };
+      tablesBox.replaceChildren(
+        el("div", { class: "split" },
+          el("section", { class: "box" }, el("h2", {}, "🧾 Últimos premios"),
+            mm.rewards.recent.length ? el("div", { class: "tbl-wrap" }, el("table", { class: "tbl tbl--cards" },
+              el("thead", {}, el("tr", {}, ...["Fecha", "Jugador", "Rareza", "Origen", "Estado"].map((h) => el("th", {}, h)))),
+              el("tbody", {}, ...mm.rewards.recent.map((r) => el("tr", {},
+                el("td", { "data-label": "Fecha" }, when(r.createdAt)), el("td", { "data-label": "Jugador" }, who(r)), el("td", { "data-label": "Rareza" }, tierTag(r.tier)),
+                el("td", { "data-label": "Origen", title: r.code || null }, r.source === "admin" ? (r.code ? "Código del panel" : "Regalo del panel") : r.source === "code" ? "Código" : "Buzón"),
+                el("td", { "data-label": "Estado" }, r.status === "delivered" ? pill("approved", `Entregado ${when(r.deliveredAt)}`) : pill("pending", "Pendiente"))))))) : empty("Todavía no hay premios.")),
+          el("section", { class: "box" }, el("h2", {}, "🏆 Quién más ganó (7 días)"),
+            mm.rewards.topUsers.length ? el("div", { class: "tbl-wrap" }, el("table", { class: "tbl" },
+              el("thead", {}, el("tr", {}, el("th", {}, "Jugador"), el("th", { class: "num-cell" }, "Anc."), el("th", { class: "num-cell" }, "Míticas"), el("th", { class: "num-cell" }, "Leg."), el("th", { class: "num-cell" }, "Total"))),
+              el("tbody", {}, ...mm.rewards.topUsers.map((r) => el("tr", {}, el("td", {}, who(r)), el("td", { class: "num-cell" }, n(r.ancestral)), el("td", { class: "num-cell" }, n(r.mythic)), el("td", { class: "num-cell" }, n(r.legendary)), el("td", { class: "num-cell" }, n(r.total)))))))
+              : empty("Sin premios en los últimos 7 días."))),
+        el("section", { class: "box" }, el("h2", {}, "🎟️ Códigos generados en el panel"),
+          cc.length ? el("div", { class: "tbl-wrap" }, el("table", { class: "tbl tbl--cards" },
+            el("thead", {}, el("tr", {}, ...["Código", "Rareza", "Creado", "Vence", "Estado"].map((h) => el("th", {}, h)))),
+            el("tbody", {}, ...cc.map((c) => el("tr", {},
+              el("td", { "data-label": "Código" }, el("code", {}, pretty(c.code))), el("td", { "data-label": "Rareza" }, tierTag(c.tier)),
+              el("td", { "data-label": "Creado" }, when(c.createdAt)), el("td", { "data-label": "Vence" }, when(c.expiresAt)),
+              el("td", { "data-label": "Estado" }, c.status === "redeemed" ? pill("approved", `Canjeado por ${who({ userId: c.redeemedBy, name: c.name, displayName: c.displayName })}`) : pill(...(st[c.status] || ["pending", c.status])))))))) : empty("Todavía no has generado códigos.")));
+    };
+    async function refreshTables() {
+      const [mm, cc] = await Promise.all([api(`/api/admin/metrics?days=${luckDays}`), api("/api/admin/codes")]).catch(() => [null, null]);
+      if (mm) paintTables(mm, cc.codes || []);
+    }
+    paintTables(m, codes);
+
+    const s = m.series;
+    root.replaceChildren(head,
+      el("div", { class: "split" }, el("section", { class: "box" }, el("h2", {}, "🎲 Tiradas por rareza"), tiersTbl), prizeBox),
+      el("div", { class: "split split--even" },
+        el("section", { class: "box" }, el("h2", {}, "📊 Tiradas por día"), dayBars(s.map((d) => ({ day: d.day, v: sumRolls(d) })), "Huevos abiertos en la página")),
+        el("section", { class: "box" }, el("h2", {}, "👀 Visitantes por día"), dayBars(s.map((d) => ({ day: d.day, v: d.visitors })), "Visitantes únicos de la página (por día)"))),
+      el("div", { class: "split split--even" },
+        el("section", { class: "box" }, el("h2", {}, "🎮 Jugadores en el juego"), dayBars(s.map((d) => ({ day: d.day, v: d.players })), "Jugadores conectados al juego por día")),
+        el("section", { class: "box" }, el("h2", {}, "🎁 Premios por día"), dayBars(s.map((d) => ({ day: d.day, v: d.rewards })), "Premios ganados por día"))),
+      el("div", { class: "split split--even" }, codeBox, giftBox),
+      tablesBox);
+  }
+
+  // ---------- Administración: Métricas de la página ----------
+  // Pedido del dueño 2026-12-08: por dónde navegan, qué hacen, dónde fallan, bots, el gancho de cada sección.
+  // Datos de /js/track.js (navegador) y del espejo de nginx (todas las visitas, también bots). API: webstats.js.
+  const SECTION_NAME = { portada: "Portada (arriba)", "como-se-juega": "Cómo se juega", "huevos-miticos": "Huevos míticos", huevo: "Prueba tu suerte", creadores: "Carrusel de creadores", discord: "Banda de Discord", footer: "Pie de página" };
+  const CLICK_NAME = {
+    "play-nav": "▶️ Jugar (barra de arriba)", "play-hero": "▶️ Jugar gratis (portada)", "play-egg": "▶️ Abrir huevos de verdad", "play-footer": "▶️ Jugar (pie)", "play-menu": "▶️ Jugar (menú del celular)",
+    "discord-hero": "💬 Discord (portada)", "discord-band": "💬 Discord (banda)", "egg-tap": "🥚 Toque al huevo", "code-copy": "📋 Copiar código",
+    "out:roblox.com": "↗️ Salió a Roblox", "out:discord.gg": "↗️ Salió a Discord", "out:discord.com": "↗️ Salió a Discord",
+  };
+  const clickName = (t) => CLICK_NAME[t] || (t.startsWith("menu:") ? `☰ Menú → ${t.slice(5)}` : t.startsWith("menu-section:") ? `☰ Menú → #${t.slice(13)}` : t.startsWith("link:") ? `🔗 ${t.slice(5)}` : t.startsWith("out:") ? `↗️ ${t.slice(4)}` : t.startsWith("btn:") ? `🔘 ${t.slice(4)}` : t);
+  const regionName = (() => { try { const d = new Intl.DisplayNames(["es"], { type: "region" }); return (cc) => (cc && cc !== "—" ? `${d.of(cc) || cc}` : "Desconocido"); } catch { return (cc) => cc; } })();
+  const ccFlag = (cc) => (/^[A-Z]{2}$/.test(cc || "") ? String.fromCodePoint(...[...cc].map((c) => 127397 + c.charCodeAt(0))) : "🌐");
+  let webDays = 7;
+
+  async function webMetrics(root) {
+    const d = await api(`/api/admin/web?days=${webDays}`);
+    const T = d.totals;
+    const refresh = () => show(current);
+    const fresh = d.tracking.lastEvent && Date.now() - d.tracking.lastEvent < 6 * 3_600_000;
+    const hitsFresh = d.tracking.lastHit && Date.now() - d.tracking.lastHit < 6 * 3_600_000;
+
+    const head = el("section", { class: "box" },
+      el("div", { class: "box-head" },
+        el("div", {}, el("h2", {}, "📈 Métricas de la página"),
+          el("p", { class: "muted small" }, `skyeggs.pro · desde ${d.from} · actualizado ${when(d.generatedAt)} · sin bots en las cifras de personas`)),
+        el("div", { class: "form-actions box-head__tools" }, periodSelect(webDays, (v) => { webDays = v; refresh(); }), btn("Actualizar", "btn--white", refresh))),
+      el("div", { class: "rules" },
+        pill(fresh ? "approved" : "pending", fresh ? "Eventos del navegador: llegando" : "Eventos del navegador: sin datos recientes"),
+        pill(hitsFresh ? "approved" : "pending", hitsFresh ? "Visitas de nginx (bots): llegando" : "Visitas de nginx: sin datos recientes"),
+        `Último evento ${when(d.tracking.lastEvent)} · última visita vista por nginx ${when(d.tracking.lastHit)}`),
+      el("div", { class: "tiles tiles--4" },
+        tile(n(T.visitors), "visitantes (únicos por día)"),
+        tile(n(T.sessions), `sesiones · ${pct(T.returningRate)} vuelven otro día`),
+        tile(n(T.pageviews), `páginas vistas · ${T.sessions ? (T.pageviews / T.sessions).toFixed(1) : "0"} por sesión`),
+        tile(secs(T.avgEngagedSec), "tiempo activo medio por sesión"),
+        tile(pct(T.bounceRate), "rebote: se van sin tocar nada en < 10 s", T.bounceRate > 0.6 ? "warn" : null),
+        tile(pct(T.playRate, 1), `tocan «Jugar» · ${pct(T.discordRate, 1)} van a Discord`, T.playRate > 0.15 ? "good" : null),
+        tile(pct(T.interactionRate), `interactúan · bajan ${T.avgScroll}% de la página en promedio`),
+        tile(n(T.botHits), `visitas de bots · ${pct(T.botShare)} del tráfico`, T.botShare > 0.5 ? "warn" : null)));
+
+    // ---- Lo más importante, en frases (el "gancho") ----
+    const tips = [];
+    const homeSec = d.sections.filter((x) => SECTION_NAME[x.id]);
+    if (T.sessions) {
+      const egg = d.funnel.find((f) => f.key === "egg_seen"), tap = d.funnel.find((f) => f.key === "tap"), open = d.funnel.find((f) => f.key === "open");
+      if (d.homeSessions && egg) tips.push(`👀 ${pct(egg.sessions / d.homeSessions)} de quienes entran a la portada llegan a «Prueba tu suerte»${tap && egg.sessions ? `, y de ellos ${pct(tap.sessions / egg.sessions)} tocan el huevo` : ""}.`);
+      if (open && tap && tap.sessions && open.sessions / tap.sessions < 0.7) tips.push(`🧱 Solo ${pct(open.sessions / tap.sessions)} de los que tocan el huevo lo abren: muchos se traban al buscar su cuenta (mira «Búsquedas sin resultado» y «Fallos»).`);
+      if (T.bounceRate > 0.5) tips.push(`🚪 ${pct(T.bounceRate)} se va sin tocar nada en menos de 10 s: la portada tiene que enganchar antes (título, botón Jugar, huevo).`);
+      const weakest = [...homeSec].filter((x) => x.id !== "footer").sort((a, b) => a.reach - b.reach)[0];
+      if (weakest && homeSec.length > 2) tips.push(`📉 La sección menos vista de la portada es «${SECTION_NAME[weakest.id]}» (${pct(weakest.reach)} de las visitas llega hasta ella).`);
+      const sticky = [...homeSec].sort((a, b) => b.dwellSec - a.dwellSec)[0];
+      if (sticky && sticky.dwellSec) tips.push(`🧲 Donde más se quedan: «${SECTION_NAME[sticky.id]}» (${secs(sticky.dwellSec)} de media).`);
+      const topClick = d.clicks[0];
+      if (topClick) tips.push(`👆 Lo más tocado: ${clickName(topClick.target)} (${n(topClick.n)} veces, ${n(topClick.sessions)} sesiones).`);
+      const mobile = d.sources.devices.find((x) => x.k === "móvil");
+      if (mobile) tips.push(`📱 ${pct(mobile.n / T.sessions)} de las visitas son desde el celular.`);
+      if (d.errors.length) tips.push(`🐞 Hay ${n(d.errors.reduce((a, x) => a + x.n, 0))} errores de JS en ${n(T.sessionsWithErrors)} sesiones: revisa «Errores y fallos».`);
+    }
+    if (T.botHits) {
+      const topBot = d.bots.byName[0];
+      tips.push(`🤖 ${pct(T.botShare)} del tráfico son bots${topBot ? `; el que más entra es ${topBot.name} (${n(topBot.hits)} visitas)` : ""}.`);
+    }
+    const tipsBox = el("section", { class: "box" }, el("h2", {}, "💡 Lo más importante"),
+      tips.length ? el("ul", { class: "insights" }, ...tips.map((t) => el("li", {}, t))) : empty("Aún no hay datos suficientes. Vuelve cuando entren visitas con la versión nueva de la página."));
+
+    // ---- Tráfico ----
+    const traffic = el("div", { class: "split split--even" },
+      el("section", { class: "box" }, el("h2", {}, "🧑 Personas por día"), dayBars(d.series.map((x) => ({ day: x.day, v: x.sessions })), "Sesiones de personas (sin bots)")),
+      el("section", { class: "box" }, el("h2", {}, "🤖 Bots por día"), dayBars(d.series.map((x) => ({ day: x.day, v: x.botHits })), "Visitas de bots vistas por nginx")));
+    const hours = el("section", { class: "box" }, el("h2", {}, "🕒 A qué hora entran"),
+      dayBars(d.hours.map((h) => ({ day: `${String(h.hour).padStart(2, "0")}:00`, label: `${h.hour}h`, v: h.sessions })), "Sesiones por hora del día (hora de Colombia)"));
+
+    // ---- Gancho: embudo y secciones ----
+    const f0 = d.funnel[0]?.sessions || 0;
+    const funnel = el("section", { class: "box" }, el("h2", {}, "🥚 Embudo de «Prueba tu suerte»"),
+      f0 ? el("ol", { class: "funnel" }, ...d.funnel.map((f, i) => {
+        const prev = i ? d.funnel[i - 1].sessions : f.sessions;
+        const fill = el("span", { class: "funnel__fill" }); fill.style.width = `${Math.max(2, (f.sessions / f0) * 100)}%`;
+        return el("li", { class: "funnel__step" },
+          el("div", { class: "funnel__top" }, el("span", {}, f.label), el("strong", {}, n(f.sessions))),
+          el("span", { class: "funnel__bar" }, fill),
+          el("span", { class: "funnel__sub" }, i ? `${pct(prev ? f.sessions / prev : 0)} del paso anterior · ${pct(f.sessions / f0)} del total` : "100 %"));
+      })) : empty("Aún nadie entró a la portada en este periodo."),
+      d.eggTiers.length ? el("div", { class: "tiers" }, ...d.eggTiers.map((t) => { const c = el("span", { class: "tierchip" }, el("b", {}, n(t.n)), LUCK_NAME[t.tier] || t.tier); c.style.setProperty("--tier", LUCK_COLOR[t.tier] || "#999"); return c; })) : null,
+      el("p", { class: "hint mt" }, `Búsquedas de cuenta: ${n(d.searches.total)} · sin resultado: ${n(d.searches.empty)}${d.searches.total ? ` (${pct(d.searches.empty / d.searches.total)})` : ""}.`));
+    const sectionsBox = el("section", { class: "box" }, el("h2", {}, "🧭 Hasta dónde llegan en la portada"),
+      hlist(homeSec.map((x) => ({ label: SECTION_NAME[x.id], sub: `llegan a los ${secs(x.reachSec)} · se quedan ${secs(x.dwellSec)}`, value: x.reach })), { total: 1, fmtValue: (v) => pct(v), empty: "Sin datos de secciones todavía." }),
+      el("h3", { class: "mt" }, "Scroll"),
+      hlist(d.scroll.map((x) => ({ label: `Bajaron al ${x.depth}%`, value: x.sessions })), { total: Math.max(1, T.sessions), fmtValue: (v) => `${n(v)} · ${pct(T.sessions ? v / T.sessions : 0)}` }));
+
+    // ---- Navegación: clics y páginas ----
+    const clicksBox = el("section", { class: "box" }, el("h2", {}, "👆 Qué tocan más"),
+      hlist(d.clicks.map((c) => ({ label: clickName(c.target), sub: `${n(c.sessions)} sesiones · ${c.path || ""}`, value: c.n, title: c.target })), { empty: "Aún no hay clics registrados." }),
+      d.misc.length ? el("p", { class: "hint mt" }, d.misc.map((x) => `${x.type === "lang" ? "Idioma" : x.type === "menu" ? "Menú del celular" : x.type === "pick" ? "Eligió cuenta" : x.type}${x.target ? ` (${x.target})` : ""}: ${n(x.n)}`).join(" · ")) : null);
+    const pagesBox = el("section", { class: "box" }, el("h2", {}, "📄 Páginas"),
+      d.pages.length ? el("div", { class: "tbl-wrap" }, el("table", { class: "tbl" },
+        el("thead", {}, el("tr", {}, el("th", {}, "Página"), el("th", { class: "num-cell" }, "Vistas"), el("th", { class: "num-cell" }, "Sesiones"), el("th", { class: "num-cell" }, "Tiempo activo"))),
+        el("tbody", {}, ...d.pages.map((p) => el("tr", {}, el("td", {}, el("code", {}, p.path)), el("td", { class: "num-cell" }, n(p.views)), el("td", { class: "num-cell" }, n(p.sessions)), el("td", { class: "num-cell" }, secs(p.avgSeconds))))))) : empty("Sin páginas vistas todavía."),
+      el("div", { class: "split split--even mt" },
+        el("div", {}, el("h3", {}, "Entran por"), hlist(d.entries.map((x) => ({ label: x.k, value: x.n })))),
+        el("div", {}, el("h3", {}, "Se van desde"), hlist(d.exits.map((x) => ({ label: x.k, value: x.n }))))));
+
+    // ---- Origen y dispositivos ----
+    const sourcesBox = el("section", { class: "box" }, el("h2", {}, "🌎 De dónde vienen"),
+      el("h3", {}, "Países"), hlist(d.sources.countries.map((x) => ({ label: `${ccFlag(x.k)} ${regionName(x.k)}`, value: x.n }))),
+      el("h3", { class: "mt" }, "Sitios que los mandan"), hlist(d.sources.referrers.map((x) => ({ label: x.k === "—" ? "Directo / sin referente" : x.k, value: x.n }))),
+      d.sources.utm.some((x) => x.k !== "—") ? el("div", {}, el("h3", { class: "mt" }, "Campañas (utm_source)"), hlist(d.sources.utm.filter((x) => x.k !== "—").map((x) => ({ label: x.k, value: x.n })))) : null);
+    const devicesBox = el("section", { class: "box" }, el("h2", {}, "📱 Cómo entran"),
+      el("h3", {}, "Dispositivo"), hlist(d.sources.devices.map((x) => ({ label: x.k, value: x.n })), { total: Math.max(1, T.sessions), fmtValue: (v) => pct(v / Math.max(1, T.sessions)) }),
+      el("h3", { class: "mt" }, "Idioma de la página"), hlist(d.sources.langs.map((x) => ({ label: x.k === "en" ? "Inglés" : x.k === "es" ? "Español" : x.k, value: x.n })), { total: Math.max(1, T.sessions), fmtValue: (v) => pct(v / Math.max(1, T.sessions)) }),
+      el("h3", { class: "mt" }, "Navegador"), hlist(d.sources.browsers.map((x) => ({ label: x.k, value: x.n }))),
+      el("h3", { class: "mt" }, "Sistema"), hlist(d.sources.os.map((x) => ({ label: x.k, value: x.n }))));
+
+    // ---- Errores y fallos ----
+    const vital = (k) => d.vitals.find((v) => v.metric === k);
+    const lcp = vital("lcp_ms"), load = vital("load_ms");
+    const errorsBox = el("section", { class: "box" }, el("h2", {}, "🐞 Errores y fallos"),
+      el("div", { class: "tiles" },
+        tile(n(T.sessionsWithErrors), "sesiones con errores de JS", T.sessionsWithErrors ? "warn" : "good"),
+        tile(n(d.fails.reduce((a, x) => a + x.n, 0)), "fallos de la API (búsqueda, tirada…)", d.fails.length ? "warn" : "good"),
+        tile(lcp ? `${(lcp.avg / 1000).toFixed(1)} s` : "—", "carga visual (LCP medio)", lcp && lcp.avg > 2500 ? "warn" : null),
+        tile(load ? `${(load.avg / 1000).toFixed(1)} s` : "—", "carga completa media")),
+      el("h3", { class: "mt" }, "Errores de JavaScript"),
+      d.errors.length ? el("div", { class: "tbl-wrap" }, el("table", { class: "tbl tbl--cards" },
+        el("thead", {}, el("tr", {}, ...["Error", "Dónde", "Veces", "Sesiones", "Último"].map((h) => el("th", {}, h)))),
+        el("tbody", {}, ...d.errors.map((e) => el("tr", {}, el("td", { "data-label": "Error" }, e.message), el("td", { "data-label": "Dónde" }, el("code", {}, `${e.path || ""} ${e.meta || ""}`)),
+          el("td", { "data-label": "Veces" }, n(e.n)), el("td", { "data-label": "Sesiones" }, n(e.sessions)), el("td", { "data-label": "Último" }, when(e.last)))))))
+        : el("p", { class: "hint" }, "✅ Sin errores de JavaScript en este periodo."),
+      el("h3", { class: "mt" }, "Fallos al usar la página"),
+      d.fails.length ? hlist(d.fails.map((f) => ({ label: `${f.what === "search" ? "Buscar cuenta" : f.what === "roll" ? "Abrir huevo" : f.what}`, sub: f.code || null, value: f.n }))) : el("p", { class: "hint" }, "✅ Sin fallos registrados."));
+
+    // ---- Bots ----
+    const botsBox = el("section", { class: "box" }, el("h2", {}, "🤖 Bots y rastreadores"),
+      el("p", { class: "hint" }, "Los ve nginx en cada página pedida (los bots no ejecutan JavaScript). Buscadores e IA ayudan al SEO; los escáneres buscan fallos (p. ej. /wp-login.php) y se pueden ignorar: la página es estática."),
+      el("div", { class: "split split--even mt" },
+        el("div", {}, el("h3", {}, "Quiénes"), hlist(d.bots.byName.map((b) => ({ label: b.name, sub: `${n(b.ips)} IP · último ${when(b.last)}`, value: b.hits }))),
+          d.bots.jsSessions.length ? el("p", { class: "hint mt" }, `Sesiones con JavaScript marcadas como bot: ${d.bots.jsSessions.map((b) => `${b.name} ${n(b.n)}`).join(" · ")}`) : null),
+        el("div", {}, el("h3", {}, "Rutas que no existen (escaneos)"), hlist(d.bots.unknown.map((p) => ({ label: p.path, sub: `${n(p.bots)} de bots · ${n(p.ips)} IP`, value: p.hits })), { empty: "Nadie pidió rutas raras.", color: "var(--chicle)" }))),
+      el("h3", { class: "mt" }, "Páginas más pedidas (personas + bots)"),
+      hlist(d.bots.paths.map((p) => ({ label: p.path, sub: `${n(p.bots)} de bots${p.kind === "unknown" ? " · no existe" : ""}`, value: p.hits }))),
+      d.bots.topIps.length ? el("details", { class: "mt" }, el("summary", {}, "IPs que más piden (anónimas)"),
+        el("div", { class: "tbl-wrap" }, el("table", { class: "tbl" }, el("thead", {}, el("tr", {}, el("th", {}, "IP (hash)"), el("th", { class: "num-cell" }, "Visitas"), el("th", {}, "Bot"), el("th", {}, "User-agent"))),
+          el("tbody", {}, ...d.bots.topIps.map((x) => el("tr", {}, el("td", {}, el("code", {}, x.ip.slice(0, 10))), el("td", { class: "num-cell" }, n(x.hits)), el("td", {}, x.bot || "—"), el("td", { class: "small" }, (x.ua || "—").slice(0, 90)))))))) : null);
+
+    // ---- Últimas sesiones ----
+    const recentBox = el("section", { class: "box" }, el("h2", {}, "🕵️ Últimas visitas"),
+      el("p", { class: "hint" }, "Anónimas: sin IP ni datos personales. Sirven para ver recorridos reales."),
+      d.recent.length ? el("div", { class: "tbl-wrap" }, el("table", { class: "tbl tbl--cards" },
+        el("thead", {}, el("tr", {}, ...["Cuándo", "Dónde", "Dispositivo", "Entró / salió", "Páginas", "Clics", "Tiempo", "Scroll", "Viene de"].map((h) => el("th", {}, h)))),
+        el("tbody", {}, ...d.recent.map((x) => el("tr", { class: x.errors ? "is-risk" : null },
+          el("td", { "data-label": "Cuándo" }, when(x.at), x.ret ? el("span", { class: "sub" }, "volvió") : null),
+          el("td", { "data-label": "Dónde" }, `${ccFlag(x.country)} ${x.country || "—"}`, el("span", { class: "sub" }, x.lang === "en" ? "inglés" : "español")),
+          el("td", { "data-label": "Dispositivo" }, x.device || "—", el("span", { class: "sub" }, `${x.browser || ""} · ${x.os || ""}`)),
+          el("td", { "data-label": "Entró / salió" }, el("code", {}, x.landing || "—"), x.lastPath && x.lastPath !== x.landing ? el("span", { class: "sub" }, `→ ${x.lastPath}`) : null),
+          el("td", { "data-label": "Páginas", class: "num-cell" }, n(x.pages)), el("td", { "data-label": "Clics", class: "num-cell" }, n(x.clicks)),
+          el("td", { "data-label": "Tiempo", class: "num-cell" }, secs(x.engaged / 1000)), el("td", { "data-label": "Scroll", class: "num-cell" }, `${x.scroll}%`),
+          el("td", { "data-label": "Viene de" }, x.ref || "directo", x.utm ? el("span", { class: "sub" }, `utm: ${x.utm}`) : null, x.errors ? el("span", { class: "sub" }, `🐞 ${x.errors} error(es)`) : null)))))) : empty("Sin visitas todavía."));
+
+    root.replaceChildren(head, tipsBox, traffic,
+      el("div", { class: "split" }, funnel, sectionsBox),
+      el("div", { class: "split" }, clicksBox, pagesBox),
+      hours,
+      el("div", { class: "split split--even" }, sourcesBox, devicesBox),
+      errorsBox, botsBox, recentBox);
   }
 
   // Re-vincular el Discord de alguien que perdió el acceso (solo el admin).
@@ -1525,6 +1880,7 @@
       check(st.assets.total > 0, `Imágenes del juego guardadas: ${st.assets.saved || 0} de ${st.assets.total || 0}`, st.assets.total ? `${st.assets.apiKey ? "con ROBLOX_API_KEY (originales)" : "sin ROBLOX_API_KEY: miniaturas públicas (las privadas fallan)"}${st.assets.errors ? ` · ${st.assets.errors} con error` : ""}` : "vacío: el catálogo llega cuando arranca un servidor del juego publicado (no hace falta tocar nada)")));
     const acts = el("div", { class: "form-actions" },
       isAdmin() ? btn("🥚 Probar alerta de huevo", "btn--yolk", (b) => act(b, () => api("/api/mod/bot/test-egg", {}), "Alerta de prueba enviada al canal de huevos (sale como [STUDIO]).", () => show(current))) : null,
+      isAdmin() ? btn("🔴 Probar alerta de huevo Mythic", "btn--white", (b) => act(b, () => api("/api/mod/bot/test-egg", { mythic: true }), "Alerta Mythic de prueba enviada (roja, con el aviso de huevo frágil).", () => show(current))) : null,
       isAdmin() ? btn("🖼️ Volver a bajar las imágenes", "btn--white", (b) => act(b, () => api("/api/mod/assets/sync", { force: true }), (o) => (o.started ? `Bajando ${o.total} imágenes en segundo plano. Vuelve en un minuto.` : "Todavía no hay catálogo: lo manda cada servidor del juego al arrancar (hace falta la versión publicada). Cuando entre alguien al juego, las imágenes se bajan solas."), () => setTimeout(() => show(current), 1500))) : null);
     box.append(acts);
     const when2 = (t) => (t ? ago(t) : "—");

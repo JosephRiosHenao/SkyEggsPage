@@ -17,6 +17,8 @@ export const config = {
   maxPerDay: {
     mythic: int("MAX_MYTHIC_PER_DAY", 5),
     legendary: int("MAX_LEGENDARY_PER_DAY", 5),
+    // Ancestral (2026-12-08): la rareza de mascota más alta del juego. Tope bajo porque valen muchísimo.
+    ancestral: int("MAX_ANCESTRAL_PER_DAY", 2),
   },
   // Nivel mínimo en el juego para recibir los premios (0 = sin mínimo). Mientras no lo tenga, quedan guardados.
   minLevel: int("MIN_LEVEL", 10),
@@ -82,6 +84,8 @@ export const config = {
     placeId: process.env.ROBLOX_PLACE_ID || "77372347150746",
   },
   mediaDir: process.env.MEDIA_DIR || "/data/media",
+  // País por IP (idioma de la página y métricas). Servicio sin clave; "off" lo apaga (queda el idioma del navegador).
+  geo: { url: process.env.GEO_LOOKUP_URL ?? "https://api.country.is/", timeoutMs: int("GEO_TIMEOUT_MS", 1500) },
   // Lectura automática de vistas (YouTube: páginas públicas + Return YouTube Dislike; resto: yt-dlp). YOUTUBE_API_KEY es opcional.
   views: {
     enabled: process.env.VIEWS_AUTO !== "false",
@@ -121,16 +125,20 @@ export const config = {
 };
 if (!config.discord.redirectUri) config.discord.redirectUri = `${config.siteUrl}/api/auth/discord/callback`;
 
-// Probabilidades en millonésimas (suman 1.000.000). Iguales a las de la página.
+// Probabilidades en millonésimas (suman 1.000.000). Iguales a las de la página (site/js/main.js).
+// 2026-12-08 (pedido del dueño): mucho más fácil sacar Legendaria, Mítica y Ancestral (Ancestral 5 %).
+// Antes: 80 / 15 / 4 / 0,75 / 0,2 / 0,05 % y sin Ancestral.
 export const TIERS = [
-  { key: "common", weight: 800_000 },
-  { key: "uncommon", weight: 150_000 },
-  { key: "rare", weight: 40_000 },
-  { key: "epic", weight: 7_500 },
-  { key: "legendary", weight: 2_000 },
-  { key: "mythic", weight: 500 },
+  { key: "common", weight: 400_000 },
+  { key: "uncommon", weight: 200_000 },
+  { key: "rare", weight: 130_000 },
+  { key: "epic", weight: 80_000 },
+  { key: "legendary", weight: 80_000 },
+  { key: "mythic", weight: 60_000 },
+  { key: "ancestral", weight: 50_000 },
 ];
-export const PRIZE_TIERS = new Set(["legendary", "mythic"]);
+// Rarezas que dan premio en el juego (tirada de mascota de esa rareza en el buzón).
+export const PRIZE_TIERS = new Set(["legendary", "mythic", "ancestral"]);
 
 export function validateConfig() {
   const problems = [];

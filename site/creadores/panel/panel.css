@@ -649,3 +649,40 @@ a.plat:hover { border-color: var(--ink); }
   .wvideo--tiktok { flex: 1 1 100%; }
   .wvideo--tiktok .wvideo__frame { max-width: 320px; margin: 0 auto; }
 }
+
+/* ---------- Prueba tu suerte y Métricas de la página (2026-12-08) ---------- */
+.split--even { grid-template-columns: 1fr 1fr; }
+@media (max-width: 900px) { .split--even { grid-template-columns: 1fr; } }
+.field { display: grid; gap: .2rem; flex: 1 1 140px; font-size: .82rem; font-weight: 800; color: var(--text-secondary); }
+.field input, .field select { width: 100%; }
+.codes-out { margin-top: .8rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .95rem; letter-spacing: .04em; }
+.tierchip--sm { padding: .1rem .65rem; font-size: .82rem; }
+.tierchip--sm::before { content: ""; width: .75rem; height: .75rem; border-radius: 50%; background: var(--tier); border: 2px solid var(--ink); }
+/* Barras por día: más columnas que las semanales */
+.bars--days .bars__row { gap: 3px; height: 170px; }
+.bars--days .bars__bar { border-radius: 6px 6px 0 0; max-width: 34px; }
+.bars--days .bars__lbl { font-size: .68rem; white-space: nowrap; }
+.bars--days .bars__val { font-size: .66rem; }
+/* Lista con barra horizontal */
+.hlist { display: grid; gap: .45rem; margin: .5rem 0 0; padding: 0; list-style: none; }
+.hlist__row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(70px, 1fr) auto; align-items: center; gap: .7rem; }
+.hlist__label { min-width: 0; font-weight: 700; font-size: .92rem; overflow-wrap: anywhere; line-height: 1.25; }
+.hlist__label small { display: block; font-weight: 600; font-size: .76rem; color: var(--text-muted); }
+.hlist__bar { height: 14px; border-radius: 999px; background: var(--surface-3); border: 2px solid var(--ink); overflow: hidden; }
+.hlist__fill { display: block; height: 100%; background: var(--series-1); border-right: 2px solid var(--ink); transition: width .4s ease; }
+.hlist__row:nth-child(1) .hlist__fill { background: var(--yolk); }
+.hlist__val { font-family: var(--display); font-weight: 400; font-size: 1.05rem; font-variant-numeric: tabular-nums; text-align: right; min-width: 3ch; }
+@media (max-width: 560px) { .hlist__row { grid-template-columns: 1fr auto; } .hlist__bar { grid-column: 1 / -1; grid-row: 2; } }
+/* Embudo */
+.funnel { display: grid; gap: .7rem; margin: .6rem 0 0; padding: 0; list-style: none; }
+.funnel__top { display: flex; justify-content: space-between; gap: .6rem; font-weight: 800; }
+.funnel__top strong { font-family: var(--display); font-weight: 400; font-size: 1.2rem; }
+.funnel__bar { display: block; height: 22px; margin-top: .2rem; border-radius: 10px; background: var(--surface-3); border: 2px solid var(--ink); overflow: hidden; }
+.funnel__fill { display: block; height: 100%; background: linear-gradient(90deg, var(--yolk), var(--chicle)); border-right: 2px solid var(--ink); transition: width .4s ease; }
+.funnel__step:last-child .funnel__fill { background: var(--hierba); }
+.funnel__sub { display: block; margin-top: .15rem; font-size: .8rem; font-weight: 700; color: var(--text-muted); }
+/* Frases clave */
+.insights { display: grid; gap: .5rem; margin: .4rem 0 0; padding: 0; list-style: none; }
+.insights li { padding: .6rem .85rem; border-radius: 14px; background: var(--surface-2); border: 2px solid var(--border); font-weight: 700; line-height: 1.4; }
+.box h3 { font-family: var(--display); font-weight: 400; font-size: 1.1rem; margin: .4rem 0 0; }
+.box details summary { cursor: pointer; font-weight: 800; }

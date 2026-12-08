@@ -202,7 +202,7 @@ const intIn = (v, min, max, def) => {
   return Number.isInteger(n) ? Math.min(max, Math.max(min, n)) : def;
 };
 
-// Códigos míticos o legendarios para sorteos. Un solo uso cada uno.
+// Códigos legendarios, míticos o ancestrales para sorteos. Un solo uso cada uno.
 export function adminCreateCodes(db, body, now = Date.now()) {
   const tier = body?.tier;
   if (!PRIZE_TIERS.has(tier)) return { ok: false, error: "bad_tier" };
@@ -326,7 +326,7 @@ export function metrics(db, cfg, days = 30, now = Date.now()) {
         ORDER BY r.created_at DESC LIMIT 30`).all(),
       topUsers: db.prepare(`
         SELECT r.user_id AS userId, p.name, p.display_name AS displayName,
-               SUM(r.tier = 'mythic') AS mythic, SUM(r.tier = 'legendary') AS legendary, COUNT(*) AS total
+               SUM(r.tier = 'ancestral') AS ancestral, SUM(r.tier = 'mythic') AS mythic, SUM(r.tier = 'legendary') AS legendary, COUNT(*) AS total
         FROM rewards r LEFT JOIN players p ON p.user_id = r.user_id
         WHERE r.day >= ? GROUP BY r.user_id ORDER BY total DESC LIMIT 10`).all(dayList[Math.max(0, dayList.length - 7)]),
     },

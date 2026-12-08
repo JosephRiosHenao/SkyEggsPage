@@ -9,11 +9,12 @@ import { doRoll, gamePull, gameAck, gameRedeem, rollTier, dayKey, metrics, CODE_
 const GAME_KEY = "k".repeat(40);
 const cfg = () => ({
   gameKey: GAME_KEY, adminUser: "joseph", adminPasswordHash: hashPassword("clave-super-segura"),
-  cookieSecure: false, maxPerDay: { mythic: 5, legendary: 5 }, minLevel: 10, codeTtlHours: 72,
+  cookieSecure: false, maxPerDay: { mythic: 5, legendary: 5, ancestral: 2 }, minLevel: 10, codeTtlHours: 72,
   tzOffsetMin: -300, rollsPerMinute: 1000, ipHeader: "x-real-ip", robloxTimeoutMs: 500,
 });
-const MYTHIC = () => 999_999; // fuerza Mítico
-const LEGEND = () => 998_000;
+const MYTHIC = () => 900_000; // fuerza Mítico
+const LEGEND = () => 850_000;
+const ANCESTRAL = () => 999_999;
 const COMMON = () => 0;
 const silent = { info() {}, warn() {}, error() {} };
 
@@ -23,16 +24,33 @@ function seedPlayer(db, c, { userId = 111, name = "PepitoGamer", displayName = "
 
 test("probabilidades: los cortes caen donde deben", () => {
   assert.equal(rollTier(() => 0), "common");
-  assert.equal(rollTier(() => 799_999), "common");
-  assert.equal(rollTier(() => 800_000), "uncommon");
-  assert.equal(rollTier(() => 997_499), "epic");
-  assert.equal(rollTier(() => 997_500), "legendary");
-  assert.equal(rollTier(() => 999_499), "legendary");
-  assert.equal(rollTier(() => 999_500), "mythic");
-  // muestra real: cerca de 80% comunes
-  let commons = 0;
-  for (let i = 0; i < 20000; i++) if (rollTier() === "common") commons++;
-  assert.ok(commons > 15500 && commons < 16500, `comunes ${commons}`);
+  assert.equal(rollTier(() => 399_999), "common");
+  assert.equal(rollTier(() => 400_000), "uncommon");
+  assert.equal(rollTier(() => 809_999), "epic");
+  assert.equal(rollTier(() => 810_000), "legendary");
+  assert.equal(rollTier(() => 889_999), "legendary");
+  assert.equal(rollTier(() => 890_000), "mythic");
+  assert.equal(rollTier(() => 949_999), "mythic");
+  assert.equal(rollTier(() => 950_000), "ancestral");
+  // muestra real: cerca de 40 % comunes y 5 % ancestrales
+  let commons = 0, anc = 0;
+  for (let i = 0; i < 40000; i++) { const t = rollTier(); if (t === "common") commons++; else if (t === "ancestral") anc++; }
+  assert.ok(commons > 15200 && commons < 16800, `comunes ${commons}`);
+  assert.ok(anc > 1700 && anc < 2300, `ancestrales ${anc}`);
+});
+
+test("ancestral: da premio y tiene su propio tope diario", () => {
+  const db = openDb(":memory:"); const c = cfg();
+  seedPlayer(db, c);
+  const now = Date.parse("2026-11-20T15:00:00Z");
+  for (let i = 0; i < 2; i++) {
+    const r = doRoll(db, c, { mode: "user", userId: 111 }, now, ANCESTRAL);
+    assert.equal(r.tier, "ancestral"); assert.equal(r.reward.kind, "mail"); assert.equal(r.remaining.ancestral, 1 - i);
+  }
+  assert.equal(doRoll(db, c, { mode: "user", userId: 111 }, now, ANCESTRAL).capped, true);
+  assert.equal(doRoll(db, c, { mode: "user", userId: 111 }, now, MYTHIC).reward.kind, "mail");
+  const code = doRoll(db, c, { mode: "code" }, now, ANCESTRAL);
+  assert.match(code.code, CODE_RE);
 });
 
 test("día en hora de Colombia", () => {

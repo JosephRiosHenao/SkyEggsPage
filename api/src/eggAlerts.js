@@ -52,7 +52,12 @@ function duration(ms) {
   const m = Math.round(s / 60);
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
-const RARITY_EMOJI = { Common: "⚪", Uncommon: "🟢", Rare: "🔵", Epic: "🟣", Legendary: "🟡", Mythic: "🔴", Limited: "🎃" };
+const RARITY_EMOJI = { Common: "⚪", Uncommon: "🟢", Rare: "🔵", Epic: "🟣", Legendary: "🟡", Mythic: "🔴", Ancestral: "💠", Limited: "🎃" };
+
+// Huevos Mythic (2026-12-08, pedido del dueño: "notificar los huevos absurdos de rareza mítica"):
+// son frágiles (se rompen si no llegan a la base a tiempo, ~1,5–2 min) y pueden dar mascotas Ancestral.
+// El aviso sale destacado: rojo, "MYTHIC ABSURD egg", y una línea que explica la prisa.
+export const isMythicAlert = (a) => String(a?.rarity || "").toLowerCase() === "mythic";
 
 // Nombres en inglés (los manda el juego; si no, el nombre interno).
 function names(a) {
@@ -81,17 +86,19 @@ export function buildEggMessage(db, cfg, a, now = Date.now()) {
   const icon = iconUrl(db, cfg, a);
   const kg = `${Math.round(a.weight || 0).toLocaleString("en-US")} kg`;
   const rarity = n.rarity ? `${RARITY_EMOJI[n.rarity] || "✨"} ${n.rarity}` : null;
-  const embed = { color: 0xfacc15, footer: { text: "Sky Eggs · Egg alerts" }, timestamp: new Date(a.created_at).toISOString() };
+  const mythic = isMythicAlert(a);
+  const embed = { color: mythic ? 0xe74c3c : 0xfacc15, footer: { text: mythic ? "Sky Eggs · Mythic egg alert" : "Sky Eggs · Egg alerts" }, timestamp: new Date(a.created_at).toISOString() };
   if (icon) embed.thumbnail = { url: icon };
   const components = [];
   if (a.status === "active") {
     const st = serverState(db, a, now);
     const going = goingCount(db, a.id);
-    embed.title = `${a.studio ? "🧪 [TEST] " : ""}🥚 ${n.asset}`;
+    embed.title = `${a.studio ? "🧪 [TEST] " : ""}${mythic ? "🔴" : "🥚"} ${n.asset}`;
     embed.description = [
       [rarity, `⚖️ **${kg}**`].filter(Boolean).join(" · "),
       `📍 **${n.place}** · ${st.studio ? "🧪 Studio" : st.closed ? "⌛ server closed" : `👥 **${st.players ?? "?"}/${st.max ?? "?"}**${st.full ? " (full)" : ""}`} · <t:${created}:R>`,
-    ].join("\n");
+      mythic ? "💥 **Fragile!** Carry it to your base before the timer runs out · can hatch 💠 **Ancestral** pets" : null,
+    ].filter(Boolean).join("\n");
     const url = joinUrl(a);
     if (interactionsEnabled(cfg)) {
       const label = st.closed ? "Server closed" : st.full ? `Server full · ${st.players}/${st.max}` : going ? `Join · ${going} going` : "Join server";
@@ -144,7 +151,9 @@ export async function postEggAlert(db, cfg, id, fetchImpl = fetch, log = console
   const payload = buildEggMessage(db, cfg, a);
   const n = names(a);
   const ping = isSnowflake(cfg.discord.eggPingRole) ? cfg.discord.eggPingRole : null;
-  payload.content = `${ping ? `<@&${ping}> ` : ""}🥚 **ABSURD egg** on **${n.place}**!`;
+  payload.content = isMythicAlert(a)
+    ? `${ping ? `<@&${ping}> ` : ""}🔴 **MYTHIC ABSURD egg** on **${n.place}**! 💥 Fragile, hurry!`
+    : `${ping ? `<@&${ping}> ` : ""}🥚 **ABSURD egg** on **${n.place}**!`;
   payload.allowed_mentions = { parse: [], roles: ping ? [ping] : [] };
   const r = await sendMessage(cfg, cfg.discord.eggChannel, payload, { fetchImpl });
   if (!r.ok) {

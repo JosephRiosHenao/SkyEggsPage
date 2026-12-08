@@ -64,7 +64,14 @@ No tocar otros contenedores ni la configuración de un Traefik existente sin con
 ## Conexión con el juego
 
 - El juego (place principal) tiene `WebRewardService`: cada ~60 s manda los jugadores conectados a `/api/game/pull`, recibe sus premios pendientes, los envía al buzón (`MailService.Send`, Id `web-<id>`, tirada de mascota de la rareza ganada) y confirma con `/api/game/ack`. Los códigos `SKY…` se canjean en la caja de Códigos del juego, que llama a `/api/game/redeem`.
-- Las probabilidades viven en `api/src/config.js` (`TIERS`) y en `site/js/main.js` (solo los textos). Cambiarlas es decisión del dueño.
+- Las probabilidades viven en `api/src/config.js` (`TIERS`, la fuente de verdad) y se repiten como texto en `site/js/main.js`, la tabla `.odds` de `site/index.html`, `LUCK_TIERS` de `panel.js` y `site/admin/admin.js`: cambiar todos a la vez. Cambiarlas es decisión del dueño (2026-12-08: 40/20/13/8/8/6/5 % con **Ancestral 5 %**, tope diario `MAX_ANCESTRAL_PER_DAY` = 2; el juego necesita `ancestral` en `WebRewardServiceConfig.Tiers`).
+
+## Idioma, menú del celular y métricas de la página (2026-12-08)
+
+- `site/js/i18n.js` (en `<head>`, sin defer): español en países hispanohablantes e inglés en el resto según la IP (`GET /api/geo`, `countryOf` en `api/src/webstats.js`, servicio `GEO_LOOKUP_URL`, por defecto api.country.is; `off` = idioma del navegador). Botón ES/EN (se recuerda) y `?lang=en`. Marcado `data-i18n` / `data-i18n-attr`; el HTML trae el español y el diccionario inglés vive en `i18n.js`. Textos de scripts: `SE.t("es", "en")`. `/creadores/` y `/staff/` tienen `data-i18n-partial` (solo el menú se traduce).
+- `site/js/nav.js`: botón ☰ y menú lateral en ≤ 900 px (secciones de la página + Inicio, Creadores, Staff, Discord, Mi panel + idioma). Se carga en portada, `/creadores/` y `/staff/` (en `/staff/` vía `scripts/build-staff-page.mjs`).
+- Métricas: `site/js/track.js` (sendBeacon a `POST /api/t`: vistas, clics `data-track`, secciones `data-section`, scroll, tiempo activo, errores de JS, fallos de la API, embudo del huevo con `SE_TRACK`) + espejo de nginx (`mirror /_se_hit` → `/api/_hit`, también bots sin JS; la API descarta lo que llega por Traefik). Tablas `web_sessions`, `web_events`, `web_hits` (limpieza automática). Panel → Administración → **Métricas de la página** (`GET /api/admin/web`, solo admin). Sin IP en claro ni cookies.
+- Panel → **Prueba tu suerte** ya no es un iframe: se arma en `panel.js` (`adminLuck`) con las mismas tarjetas que el resto. `/admin/` sigue funcionando con contraseña.
 
 ## Probar en local
 
