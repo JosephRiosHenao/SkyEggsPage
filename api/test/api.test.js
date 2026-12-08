@@ -286,3 +286,24 @@ test("HTTP: acciones del panel exigen sesión", async () => {
     assert.equal(list.codes.length, 2);
   });
 });
+
+test("premios pendientes: motivo y reenvío sin duplicar", async () => {
+  const { pendingRewards, adminResend } = await import("../src/logic.js");
+  const db = openDb(":memory:"); const c = cfg();
+  const now = Date.parse("2026-12-08T15:00:00Z");
+  gamePull(db, c, { jobId: "j", players: [{ userId: 111, name: "Pepe", displayName: "Pepe", level: 3 }] }, now);
+  const ins = db.prepare("INSERT INTO rewards (id, user_id, tier, source, day, created_at) VALUES (?, 111, ?, 'user', '2026-12-08', ?)");
+  ins.run("a".repeat(24), "ancestral", now); ins.run("b".repeat(24), "mythic", now);
+  const list = pendingRewards(db, c, now + 60_000);
+  assert.equal(list.find((r) => r.tier === "ancestral").reason.code, "game_old");
+  assert.equal(list.find((r) => r.tier === "mythic").reason.code, "level");
+  // nivel bajo: el juego no los recibe
+  assert.equal(gamePull(db, c, { jobId: "j", players: [{ userId: 111, name: "Pepe", displayName: "Pepe", level: 3 }] }, now).rewards.length, 0);
+  const out = adminResend(db, c, { ids: ["b".repeat(24)] }, now);
+  assert.equal(out.resent, 1);
+  assert.equal(db.prepare("SELECT status FROM rewards WHERE id = ?").get("b".repeat(24)).status, "resent");
+  const got = gamePull(db, c, { jobId: "j", players: [{ userId: 111, name: "Pepe", displayName: "Pepe", level: 3 }] }, now).rewards;
+  assert.deepEqual(got.map((r) => [r.tier, r.source]), [["mythic", "admin"]]); // el regalo del staff llega sin nivel
+  assert.equal(adminResend(db, c, { allPending: true }, now).resent, 2); // ancestral + la copia mítica
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM rewards WHERE status = 'pending'").get().n, 2);
+});

@@ -252,6 +252,54 @@ export function adminGift(db, cfg, body, now = Date.now()) {
   return { ok: true, sent: ids.length, tier, player: { userId, name: player.name, displayName: player.display_name, played: Boolean(player.played) } };
 }
 
+// ---------- Premios pendientes y reenvío (2026-12-08, pedido del dueño) ----------
+// Por qué un premio de mascota sigue pendiente. Solo premios de mascota (kind vacío o 'pet').
+const PET_KIND = "(r.kind IS NULL OR r.kind = '' OR r.kind = 'pet')";
+export function pendingReason(r, cfg, ancestralOk, now = Date.now()) {
+  const online = r.lastSeen && now - r.lastSeen < 5 * 60_000;
+  if (r.tier === "ancestral" && !ancestralOk) return { code: "game_old", text: "El juego publicado todavía no reconoce Ancestral: publica el place (queda guardado, no se pierde)" };
+  if (cfg.minLevel > 0 && r.source !== "admin" && !(r.level >= cfg.minLevel)) return { code: "level", text: `Nivel ${r.level ?? "?"} de ${cfg.minLevel}: le llega al subir de nivel (o reenvíalo como regalo)` };
+  if (!r.played) return { code: "never", text: "Esa cuenta nunca entró al juego" };
+  if (!online) return { code: "offline", text: "Desconectado: le llega la próxima vez que entre" };
+  return { code: "soon", text: "En camino: el juego lo entrega en el próximo minuto" };
+}
+
+export function pendingRewards(db, cfg, now = Date.now()) {
+  const ancestralOk = Boolean(db.prepare("SELECT 1 FROM rewards WHERE tier = 'ancestral' AND status = 'delivered' LIMIT 1").get());
+  const rows = db.prepare(`
+    SELECT r.id, r.user_id AS userId, p.name, p.display_name AS displayName, p.level, p.played, p.last_seen AS lastSeen,
+           r.tier, r.source, r.created_at AS createdAt, r.code
+    FROM rewards r LEFT JOIN players p ON p.user_id = r.user_id
+    WHERE r.status = 'pending' AND ${PET_KIND} ORDER BY r.created_at DESC LIMIT 200`).all();
+  return rows.map((r) => ({ ...r, played: Boolean(r.played), reason: pendingReason(r, cfg, ancestralOk, now) }));
+}
+
+// Reenvía premios: crea una copia nueva como regalo del staff (source 'admin': llega aunque no tenga el
+// nivel mínimo y no gasta su tope) con otro id, así el juego la trata como correo nuevo.
+// - pendiente: el viejo queda 'resent' (ya no se manda) → sin duplicados.
+// - entregado: es un regalo extra (p. ej. dice que no le llegó); el viejo sigue 'delivered'.
+// body: { ids: [...] } o { allPending: true }.
+export function adminResend(db, cfg, body, now = Date.now()) {
+  const day = dayKey(now, cfg.tzOffsetMin);
+  return tx(db, () => {
+    const rows = body?.allPending === true
+      ? db.prepare(`SELECT * FROM rewards r WHERE r.status = 'pending' AND ${PET_KIND} ORDER BY r.created_at LIMIT 500`).all()
+      : (Array.isArray(body?.ids) ? body.ids : []).filter((x) => typeof x === "string" && /^[0-9a-f]{24}$/.test(x)).slice(0, 100)
+        .map((id) => db.prepare(`SELECT * FROM rewards r WHERE r.id = ? AND ${PET_KIND}`).get(id)).filter(Boolean);
+    const ins = db.prepare("INSERT INTO rewards (id, user_id, tier, source, day, created_at) VALUES (?, ?, ?, 'admin', ?, ?)");
+    const mark = db.prepare("UPDATE rewards SET status = 'resent' WHERE id = ? AND status = 'pending'");
+    const out = [];
+    for (const r of rows) {
+      if (r.status !== "pending" && r.status !== "delivered") continue;
+      const id = newId();
+      ins.run(id, r.user_id, r.tier, day, now);
+      if (r.status === "pending") mark.run(r.id);
+      out.push({ from: r.id, id, userId: r.user_id, tier: r.tier, was: r.status });
+    }
+    return { ok: true, resent: out.length, items: out };
+  });
+}
+
 // ---------- Visitas ----------
 export function recordVisit(db, cfg, visitor, now = Date.now()) {
   db.prepare("INSERT INTO visits (day, visitor) VALUES (?, ?) ON CONFLICT(day, visitor) DO UPDATE SET hits = hits + 1")

@@ -361,6 +361,9 @@ html[data-lang="en"]:not(.i18n-ready) body { visibility: hidden; }
   background: rgba(255,255,255,.07); border: 2px solid var(--c); border-radius: 999px;
 }
 .odds__item b { padding: .05rem .45rem; border-radius: 999px; background: var(--c); color: var(--tinta); font-size: .85rem; }
+.odds__max { font-style: normal; font-size: .75rem; font-weight: 800; color: #E7E2FF; padding-right: .3rem; }
+.odds__limits { margin-top: .8rem; max-width: 30rem; font-weight: 700; color: #FFF; line-height: 1.45; }
+.odds__limits b { color: var(--yema); }
 .odds__item--uncommon { --c: #5BE07A; }
 .odds__item--rare { --c: #4FB4FF; }
 .odds__item--epic { --c: #C77DFF; }
@@ -605,7 +608,7 @@ html[data-lang="en"]:not(.i18n-ready) body { visibility: hidden; }
 .cc__cta { margin-top: .6rem; font-weight: 800; }
 .cc__cta a { color: var(--tinta); }
 @media (max-width: 860px) {
-  .odds { margin-inline: auto; }
+  .odds, .odds__limits { margin-inline: auto; }
   .odds__list { justify-content: center; }
 }
 /* Anclas (#huevo…) sin quedar debajo de la barra fija del celular */
