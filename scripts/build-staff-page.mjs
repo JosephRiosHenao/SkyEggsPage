@@ -29,7 +29,7 @@ const taskRows = TASKS.map((t) => `
               <tr><th scope="row">${esc(t.name)}<span>${esc(t.desc)}</span></th>${RANKS.map((r) => `<td>${cell(t, r.key)}</td>`).join("")}<td>${t.track === "auto" ? "Automática" : "Con evidencia"}</td></tr>`).join("");
 // (las metas de arriba son las de por defecto)
 const html = `<!doctype html>
-<html lang="es">
+<html lang="es" data-i18n-partial>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -50,6 +50,7 @@ const html = `<!doctype html>
   <link rel="preload" href="/fonts/lilita-one-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/styles.css?v=__ASSET_V__">
   <link rel="stylesheet" href="/creadores/creadores.css?v=__ASSET_V__">
+  <script src="/js/i18n.js?v=__ASSET_V__"></script>
   <link rel="stylesheet" href="/staff/staff.css?v=__ASSET_V__">
 </head>
 <body class="cr st">
@@ -204,6 +205,8 @@ const html = `<!doctype html>
     </div>
   </footer>
   <script src="/staff/staff.js?v=__ASSET_V__" defer></script>
+  <script src="/js/track.js?v=__ASSET_V__" defer></script>
+  <script src="/js/nav.js?v=__ASSET_V__" defer></script>
 </body>
 </html>
 `;

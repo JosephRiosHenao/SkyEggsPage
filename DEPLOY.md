@@ -293,6 +293,13 @@ Pasos:
 - **Portal de Krampus**: en el canal de huevos hay **un solo mensaje** del portal que se edita (pronto → abierto → cierra pronto → cerrado, con las horas en `<t:…:R>` que se mueven solas). Como Discord no notifica las ediciones, al **abrir** el mensaje se vuelve a publicar con ping a @Egg Ping y se borra el anterior; así el canal siempre tiene un único mensaje de Krampus. Con `EVENT_PORTAL_PING=false` en el `.env` todo es edición pura (sin ping y sin mensajes nuevos). La primera vez borra los mensajes sueltos de la versión anterior. Sin cambios en el juego.
 - **Re-vincular el Discord de alguien** (solo admin): panel → Administración → **Re-vincular Discord**. Elige la cuenta, genera el enlace (vence en 6 h–7 días, un solo uso) y mándaselo en privado. La persona lo abre, elige su Discord nuevo y se le mueve todo (creador o staff, rango, evidencias, bonos, su cuenta de Roblox y el rol de moderador). El bot (necesita `DISCORD_BOT_TOKEN`) quita los roles de la cuenta vieja y los pone en la nueva; si la nueva aún no está en el servidor, los de creador y staff se ponen solos al unirse (el de moderador se avisa en el Registro para ponerlo a mano). Sin variables nuevas.
 
+## 10. Idioma por país y métricas de la página (2026-12-08)
+
+- No hace falta configurar nada: con el despliegue normal la página detecta el país por la IP (`GEO_LOOKUP_URL`, por defecto `https://api.country.is/`, sin clave; con `GEO_LOOKUP_URL=off` se usa solo el idioma del navegador).
+- Las métricas salen solas: el navegador manda eventos a `/api/t` y nginx copia cada página pedida a la API (`mirror` en `docker/nginx.conf`, resuelve `skyeggs-api` con el DNS de Docker `127.0.0.11`; si la API no está, la página no se entera). Los dos contenedores tienen que estar en la misma red (`traefik`), como ya están.
+- Se ven en el panel → Administración → **Métricas de la página** (rol admin de Discord o la contraseña de `/admin/`).
+- Nuevo en `.env` (opcional): `MAX_ANCESTRAL_PER_DAY` (2) y `GEO_LOOKUP_URL`.
+
 ## Problemas comunes
 
 - **Certificado no se emite:** el DNS aún no apunta al servidor o el puerto 80 está cerrado (el reto HTTP de Let's Encrypt lo necesita).

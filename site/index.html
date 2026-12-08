@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sky Eggs (Huevos del cielo) | Juego gratis de Roblox</title>
+  <title data-i18n-title="meta.title">Sky Eggs (Huevos del cielo) | Juego gratis de Roblox</title>
   <meta name="description" content="Salta entre islas del cielo, encuentra huevos, incúbalos y colecciona mascotas raras en Sky Eggs, un juego gratis de Roblox. Únete también a nuestro Discord.">
   <meta name="keywords" content="Sky Eggs, Huevos del cielo, Roblox, juego de mascotas, huevos, parkour, islas del cielo">
   <meta name="theme-color" content="#4FB4FF">
@@ -34,6 +34,8 @@
         imagesrcset="/img/portada-sm.webp 560w, /img/portada.webp 960w" imagesizes="(min-width: 960px) 46vw, 90vw">
   <!-- ?v=__ASSET_V__ cambia en cada versión (Dockerfile): el navegador nunca usa un CSS/JS viejo con este HTML -->
   <link rel="stylesheet" href="/css/styles.css?v=__ASSET_V__">
+  <!-- Idioma por país (IP) antes de pintar: español en países hispanohablantes, inglés en el resto -->
+  <script src="/js/i18n.js?v=__ASSET_V__"></script>
 
   <script type="application/ld+json">
   {
@@ -58,7 +60,7 @@
   </script>
 </head>
 <body>
-  <a class="skip" href="#contenido">Saltar al contenido</a>
+  <a class="skip" href="#contenido" data-i18n="nav.skip">Saltar al contenido</a>
 
   <header class="nav">
     <a class="nav__logo" href="#" aria-label="Sky Eggs, inicio">
@@ -66,32 +68,33 @@
       <span>Sky Eggs</span>
     </a>
     <nav class="nav__links" aria-label="Principal">
-      <a href="#como-se-juega">Cómo se juega</a>
-      <a href="#huevo">Abre un huevo</a>
-      <a href="/creadores/">Creadores</a>
-      <a href="/staff/">Staff</a>
-      <a href="https://discord.gg/sTgtR7KdGQ" target="_blank" rel="noopener">Discord</a>
+      <a href="#como-se-juega" data-i18n="nav.how">Cómo se juega</a>
+      <a href="#huevos-miticos" data-i18n="nav.mythic">Huevos míticos</a>
+      <a href="#huevo" data-i18n="nav.egg">Abre un huevo</a>
+      <a href="/creadores/" data-i18n="nav.creators">Creadores</a>
+      <a href="/staff/" data-i18n="nav.staff">Staff</a>
+      <a href="https://discord.gg/sTgtR7KdGQ" target="_blank" rel="noopener" data-i18n="nav.discord">Discord</a>
     </nav>
-    <a class="btn btn--yolk btn--sm" href="https://www.roblox.com/es/games/77372347150746/Huevos-del-cielo" target="_blank" rel="noopener" data-track="play-nav">Jugar</a>
+    <a class="btn btn--yolk btn--sm" href="https://www.roblox.com/es/games/77372347150746/Huevos-del-cielo" target="_blank" rel="noopener" data-track="play-nav" data-i18n="nav.play">Jugar</a>
   </header>
 
   <main id="contenido">
     <!-- Portada -->
-    <section class="hero">
+    <section class="hero" data-section="portada">
       <div class="clouds" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="hero__inner">
         <div class="hero__copy">
-          <p class="hero__kicker">Un juego de Roblox</p>
-          <h1 class="hero__title">Salta entre islas del cielo y abre huevos llenos de mascotas</h1>
-          <p class="hero__lead">Haz parkour, vuela con tu paracaídas, incuba huevos gigantes y colecciona mascotas rarísimas. Gratis en computadora, celular, tableta y consola.</p>
+          <p class="hero__kicker" data-i18n="hero.kicker">Un juego de Roblox</p>
+          <h1 class="hero__title" data-i18n="hero.title">Salta entre islas del cielo y abre huevos llenos de mascotas</h1>
+          <p class="hero__lead" data-i18n="hero.lead">Haz parkour, vuela con tu paracaídas, incuba huevos gigantes y colecciona mascotas rarísimas. Gratis en computadora, celular, tableta y consola.</p>
           <div class="hero__actions">
             <a class="btn btn--yolk btn--lg" href="https://www.roblox.com/es/games/77372347150746/Huevos-del-cielo" target="_blank" rel="noopener" data-track="play-hero">
               <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></svg>
-              Jugar gratis en Roblox
+              <span data-i18n="hero.play">Jugar gratis en Roblox</span>
             </a>
             <a class="btn btn--discord" href="https://discord.gg/sTgtR7KdGQ" target="_blank" rel="noopener" data-track="discord-hero">
               <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.3 4.4A19.7 19.7 0 0 0 15.4 3l-.6 1.3a18.3 18.3 0 0 0-5.6 0L8.6 3a19.6 19.6 0 0 0-4.9 1.5C.6 9.1-.3 13.6.1 18a19.8 19.8 0 0 0 6 3l1.3-2a12.8 12.8 0 0 1-2-1l.5-.4a14.1 14.1 0 0 0 12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2a19.7 19.7 0 0 0 6-3c.5-5.1-.8-9.6-3.6-13.6ZM8 15.3c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Z"/></svg>
-              Unirme al Discord
+              <span data-i18n="hero.discord">Unirme al Discord</span>
             </a>
           </div>
         </div>
@@ -101,6 +104,7 @@
                srcset="/img/portada-sm.webp 560w, /img/portada.webp 960w"
                sizes="(min-width: 960px) 46vw, 90vw"
                width="960" height="960"
+               data-i18n-attr="alt:hero.alt"
                alt="Portada de Sky Eggs: un personaje de Roblox sostiene un huevo junto a dos mascotas dragón, con islas flotantes de fondo"
                fetchpriority="high">
           <img class="float float--a" src="/img/isla-playa.webp" width="520" height="520" alt="" aria-hidden="true">
@@ -113,94 +117,137 @@
     <!-- Cómo se juega -->
     <section class="steps" id="como-se-juega" aria-labelledby="steps-title">
       <div class="wrap">
-        <h2 class="section-title" id="steps-title">Cómo se juega</h2>
-        <p class="section-lead">Cuatro pasos y ya estás coleccionando.</p>
+        <h2 class="section-title" id="steps-title" data-i18n="steps.title">Cómo se juega</h2>
+        <p class="section-lead" data-i18n="steps.lead">Cuatro pasos y ya estás coleccionando.</p>
         <ol class="steps__list">
           <li class="step">
             <figure class="step__pic"><img src="/img/paso-islas.webp" width="820" height="458" loading="lazy" alt="Un jugador corre por islas flotantes con árboles de cerezo"></figure>
-            <h3 class="step__title">Explora las islas</h3>
-            <p>Salta de isla en isla haciendo parkour. Hay ocho, desde Sakura hasta la Isla de los Hongos, y el cañón te lanza a cada una.</p>
+            <h3 class="step__title" data-i18n="steps.1.t">Explora las islas</h3>
+            <p data-i18n="steps.1.p">Salta de isla en isla haciendo parkour. El cañón te lanza a cada una, desde Sakura hasta la Isla de los Hongos y más allá.</p>
           </li>
           <li class="step">
             <figure class="step__pic"><img src="/img/paso-huevos.webp" width="820" height="458" loading="lazy" alt="Un huevo mítico dorado brilla sobre una isla"></figure>
-            <h3 class="step__title">Atrapa huevos</h3>
-            <p>Los huevos aparecen por todo el cielo. Cada isla tiene los suyos, y en las más lejanas salen los más raros.</p>
+            <h3 class="step__title" data-i18n="steps.2.t">Atrapa huevos</h3>
+            <p data-i18n="steps.2.p">Los huevos aparecen por todo el cielo. Cada isla tiene los suyos, y en las más lejanas salen los más raros.</p>
           </li>
           <li class="step">
             <figure class="step__pic"><img src="/img/paso-incubar.webp" width="820" height="458" loading="lazy" alt="Un huevo enorme de lava de 999 kilos junto a uno diminuto de 1 kilo"></figure>
-            <h3 class="step__title">Incúbalos</h3>
-            <p>Llévalos a tu parcela y espera a que crezcan. De noche se incuban diez veces más rápido.</p>
+            <h3 class="step__title" data-i18n="steps.3.t">Incúbalos</h3>
+            <p data-i18n="steps.3.p">Llévalos a tu parcela y espera a que crezcan. De noche se incuban diez veces más rápido.</p>
           </li>
           <li class="step">
             <figure class="step__pic"><img src="/img/paso-mascotas.webp" width="820" height="458" loading="lazy" alt="Una mascota legendaria con alas brillantes sale de un huevo"></figure>
-            <h3 class="step__title">Colecciona mascotas</h3>
-            <p>Rompe el huevo y descubre quién sale. Las mascotas más raras te dan muchas más monedas.</p>
+            <h3 class="step__title" data-i18n="steps.4.t">Colecciona mascotas</h3>
+            <p data-i18n="steps.4.p">Rompe el huevo y descubre quién sale. Las mascotas más raras te dan muchas más monedas.</p>
           </li>
         </ol>
 
-        <h2 class="section-title section-title--sm">Y mucho más</h2>
+        <h2 class="section-title section-title--sm" data-i18n="extras.title">Y mucho más</h2>
         <ul class="extras">
-          <li><img src="/img/paracaidas.webp" width="320" height="320" loading="lazy" alt=""><strong>Paracaídas</strong><span>Planea por el cielo sin miedo a caer.</span></li>
-          <li><img src="/img/mutaciones.webp" width="320" height="320" loading="lazy" alt=""><strong>Mutaciones</strong><span>La lluvia, la nieve y las tormentas cambian a tus mascotas.</span></li>
-          <li><img src="/img/intercambio.webp" width="320" height="320" loading="lazy" alt=""><strong>Intercambios</strong><span>Cambia mascotas con amigos en la Plaza de Intercambio.</span></li>
-          <li><img src="/img/cofre.webp" width="320" height="320" loading="lazy" alt=""><strong>Premios</strong><span>Ruleta gratis cada hora y regalos por jugar.</span></li>
+          <li><img src="/img/paracaidas.webp" width="320" height="320" loading="lazy" alt=""><strong data-i18n="extras.1.t">Paracaídas</strong><span data-i18n="extras.1.p">Planea por el cielo sin miedo a caer.</span></li>
+          <li><img src="/img/mutaciones.webp" width="320" height="320" loading="lazy" alt=""><strong data-i18n="extras.2.t">Mutaciones</strong><span data-i18n="extras.2.p">La lluvia, la nieve y las tormentas cambian a tus mascotas.</span></li>
+          <li><img src="/img/intercambio.webp" width="320" height="320" loading="lazy" alt=""><strong data-i18n="extras.3.t">Intercambios</strong><span data-i18n="extras.3.p">Cambia mascotas con amigos en la Plaza de Intercambio.</span></li>
+          <li><img src="/img/cofre.webp" width="320" height="320" loading="lazy" alt=""><strong data-i18n="extras.4.t">Premios</strong><span data-i18n="extras.4.p">Ruleta gratis cada hora y regalos por jugar.</span></li>
         </ul>
       </div>
     </section>
 
+    <!-- Huevos míticos (rareza nueva, 2026-12): imágenes del catálogo del juego (/js/eggs.js) -->
+    <section class="myth" id="huevos-miticos" data-section="huevos-miticos" aria-labelledby="myth-title">
+      <div class="wrap">
+        <p class="myth__kicker" data-i18n="myth.kicker">Rareza nueva</p>
+        <h2 class="section-title section-title--light" id="myth-title" data-i18n="myth.title">Huevos míticos</h2>
+        <p class="section-lead section-lead--light myth__lead" data-i18n="myth.lead">Desde la Isla Volcánica salen 13 huevos míticos. Son <b>frágiles</b>: al agarrar uno empieza una cuenta atrás y, si no llega a tu base a tiempo, ¡se rompe! De ellos salen las mascotas <b class="tag-ancestral">Ancestrales</b>, las más raras del juego.</p>
+        <ul class="myth__facts">
+          <li><b>🥚</b><span data-i18n="myth.f1">13 huevos míticos</span></li>
+          <li><b>⏱️</b><span data-i18n="myth.f2">Frágiles: corre a tu base</span></li>
+          <li><b>💠</b><span data-i18n="myth.f3">19 mascotas Ancestrales</span></li>
+          <li><b>🧪</b><span data-i18n="myth.f4">Mythic Lab en el árbol de habilidades</span></li>
+        </ul>
+        <ul class="myth__grid" aria-label="Huevos míticos">
+          <li class="myth__egg" data-egg="Christmas Egg"><span class="myth__pic" aria-hidden="true"></span><span class="myth__name">Christmas Egg</span></li>
+          <li class="myth__egg" data-egg="Mushroom Egg"><span class="myth__pic" aria-hidden="true"></span><span class="myth__name">Mushroom Egg</span></li>
+          <li class="myth__egg" data-egg="Axe Egg"><span class="myth__pic" aria-hidden="true"></span><span class="myth__name">Axe Egg</span></li>
+          <li class="myth__egg" data-egg="Heart Egg"><span class="myth__pic" aria-hidden="true"></span><span class="myth__name">Heart Egg</span></li>
+          <li class="myth__egg" data-egg="Gummy Egg"><span class="myth__pic" aria-hidden="true"></span><span class="myth__name">Gummy Egg</span></li>
+          <li class="myth__egg" data-egg="Proton Egg"><span class="myth__pic" aria-hidden="true"></span><span class="myth__name">Proton Egg</span></li>
+          <li class="myth__egg" data-egg="Radioactive Egg"><span class="myth__pic" aria-hidden="true"></span><span class="myth__name">Radioactive Egg</span></li>
+          <li class="myth__egg" data-egg="Marine Egg"><span class="myth__pic" aria-hidden="true"></span><span class="myth__name">Marine Egg</span></li>
+          <li class="myth__egg" data-egg="Arboreus Egg"><span class="myth__pic" aria-hidden="true"></span><span class="myth__name">Arboreus Egg</span></li>
+          <li class="myth__egg" data-egg="Fate Egg"><span class="myth__pic" aria-hidden="true"></span><span class="myth__name">Fate Egg</span></li>
+          <li class="myth__egg" data-egg="Glitched Egg"><span class="myth__pic" aria-hidden="true"></span><span class="myth__name">Glitched Egg</span></li>
+          <li class="myth__egg" data-egg="Deep Marine Egg"><span class="myth__pic" aria-hidden="true"></span><span class="myth__name">Deep Marine Egg</span></li>
+          <li class="myth__egg" data-egg="Ancient Arboreus Egg"><span class="myth__pic" aria-hidden="true"></span><span class="myth__name">Ancient Arboreus Egg</span></li>
+        </ul>
+        <p class="myth__note" data-i18n="myth.note">Los huevos míticos salen en la Isla Volcánica, la Playa, la Isla de los Hongos y el Arrecife Abisal.</p>
+      </div>
+    </section>
+
     <!-- Huevo interactivo -->
-    <section class="egg-zone" id="huevo" aria-labelledby="egg-title">
+    <section class="egg-zone" id="huevo" data-section="huevo" aria-labelledby="egg-title">
       <div class="stars" aria-hidden="true"></div>
       <div class="wrap egg-zone__inner">
         <div class="egg-zone__copy">
-          <h2 class="section-title section-title--light" id="egg-title">Prueba tu suerte</h2>
-          <p class="section-lead section-lead--light">Toca el huevo hasta que se rompa. Si te sale una mascota <b class="tag-legend">legendaria</b> o <b class="tag-mythic">mítica</b>, ¡te la llevas al juego!</p>
+          <h2 class="section-title section-title--light" id="egg-title" data-i18n="egg.title">Prueba tu suerte</h2>
+          <p class="section-lead section-lead--light" data-i18n="egg.lead">Toca el huevo hasta que se rompa. Si te sale una mascota <b class="tag-legend">legendaria</b>, <b class="tag-mythic">mítica</b> o <b class="tag-ancestral">ancestral</b>, ¡te la llevas al juego!</p>
 
           <div class="prize" id="prize">
-            <div class="prize__tabs" role="tablist" aria-label="Cómo recibir el premio">
-              <button class="prize__tab" type="button" role="tab" id="tab-mail" aria-controls="panel-mail" aria-selected="true">A mi buzón</button>
-              <button class="prize__tab" type="button" role="tab" id="tab-code" aria-controls="panel-code" aria-selected="false">Quiero un código</button>
+            <div class="prize__tabs" role="tablist" aria-label="Cómo recibir el premio" data-i18n-attr="aria-label:egg.tabs">
+              <button class="prize__tab" type="button" role="tab" id="tab-mail" aria-controls="panel-mail" aria-selected="true" data-i18n="egg.tab.mail">A mi buzón</button>
+              <button class="prize__tab" type="button" role="tab" id="tab-code" aria-controls="panel-code" aria-selected="false" data-i18n="egg.tab.code">Quiero un código</button>
             </div>
 
             <div class="prize__panel" role="tabpanel" id="panel-mail" aria-labelledby="tab-mail">
               <!-- action/method: respaldo si el JS no cargó; main.js lo maneja sin recargar la página -->
               <form class="finder" id="finder" action="/#huevo" method="get" role="search" autocomplete="off" novalidate>
-                <label class="finder__label" for="finder-q">Tu usuario o tu nombre en Roblox</label>
+                <label class="finder__label" for="finder-q" data-i18n="egg.finder.label">Tu usuario o tu nombre en Roblox</label>
                 <div class="finder__row">
-                  <input class="finder__input" id="finder-q" name="q" type="text" inputmode="text" enterkeyhint="search" maxlength="32" minlength="3" placeholder="Ej: PepitoGamer" spellcheck="false" autocapitalize="off" autocorrect="off" aria-controls="finder-list" aria-describedby="finder-help" required>
-                  <button class="btn btn--yolk btn--sm" type="submit">Buscar</button>
+                  <input class="finder__input" id="finder-q" name="q" type="text" inputmode="text" enterkeyhint="search" maxlength="32" minlength="3" placeholder="Ej: PepitoGamer" data-i18n-attr="placeholder:egg.finder.ph" spellcheck="false" autocapitalize="off" autocorrect="off" aria-controls="finder-list" aria-describedby="finder-help" required>
+                  <button class="btn btn--yolk btn--sm" type="submit" data-i18n="egg.finder.btn">Buscar</button>
                 </div>
-                <p class="finder__help" id="finder-help" aria-live="polite">Escribe tu @usuario o el nombre que se ve arriba de tu personaje. Las cuentas aparecen mientras escribes.</p>
+                <p class="finder__help" id="finder-help" aria-live="polite" data-i18n="egg.finder.help">Escribe tu @usuario o el nombre que se ve arriba de tu personaje. Las cuentas aparecen mientras escribes.</p>
               </form>
-              <ul class="finder__list" id="finder-list" aria-label="Cuentas encontradas"></ul>
+              <ul class="finder__list" id="finder-list" aria-label="Cuentas encontradas" data-i18n-attr="aria-label:egg.found"></ul>
               <div class="me" id="me" hidden>
                 <img class="me__pic" id="me-pic" width="52" height="52" alt="">
                 <div class="me__text">
-                  <p class="me__label">El premio llega a</p>
+                  <p class="me__label" data-i18n="egg.me.label">El premio llega a</p>
                   <p class="me__name" id="me-name"></p>
                   <p class="me__left" id="me-left"></p>
                 </div>
-                <button class="me__change" type="button" id="me-change">Cambiar</button>
+                <button class="me__change" type="button" id="me-change" data-i18n="egg.me.change">Cambiar</button>
               </div>
             </div>
 
             <div class="prize__panel" role="tabpanel" id="panel-code" aria-labelledby="tab-code" hidden>
-              <p class="prize__info">Si sale una mascota legendaria o mítica, te damos un código. Canjéalo en el juego en <b>Tienda → Códigos</b> y llegará a tu buzón.</p>
+              <p class="prize__info" data-i18n="egg.code.info">Si sale una mascota legendaria, mítica o ancestral, te damos un código. Canjéalo en el juego en <b>Tienda → Códigos</b> y llegará a tu buzón.</p>
             </div>
           </div>
 
           <div class="egg-result" id="egg-result" aria-live="polite">
-            <p class="egg-result__hint" id="egg-hint">Faltan <b id="egg-taps">3</b> toques</p>
+            <p class="egg-result__hint" id="egg-hint" data-i18n="egg.taps">Faltan <b id="egg-taps">3</b> toques</p>
           </div>
           <div class="egg-zone__actions">
-            <button class="btn btn--ghost" type="button" id="egg-again" hidden>Abrir otro</button>
-            <a class="btn btn--yolk" href="https://www.roblox.com/es/games/77372347150746/Huevos-del-cielo" target="_blank" rel="noopener" data-track="play-egg">Abrir huevos de verdad</a>
+            <button class="btn btn--ghost" type="button" id="egg-again" hidden data-i18n="egg.again">Abrir otro</button>
+            <a class="btn btn--yolk" href="https://www.roblox.com/es/games/77372347150746/Huevos-del-cielo" target="_blank" rel="noopener" data-track="play-egg" data-i18n="egg.real">Abrir huevos de verdad</a>
           </div>
-          <p class="egg-zone__note">Probabilidades base de las mascotas en Sky Eggs. Puedes cobrar hasta 5 míticas y 5 legendarias al día por cuenta.</p>
+          <div class="odds" aria-labelledby="odds-title">
+            <p class="odds__title" id="odds-title" data-i18n="egg.odds.title">Probabilidades de este huevo</p>
+            <ul class="odds__list">
+              <li class="odds__item odds__item--common"><span data-i18n="tier.common">Común</span><b>40%</b></li>
+              <li class="odds__item odds__item--uncommon"><span data-i18n="tier.uncommon">Poco común</span><b>20%</b></li>
+              <li class="odds__item odds__item--rare"><span data-i18n="tier.rare">Rara</span><b>13%</b></li>
+              <li class="odds__item odds__item--epic"><span data-i18n="tier.epic">Épica</span><b>8%</b></li>
+              <li class="odds__item odds__item--legendary"><span data-i18n="tier.legendary">Legendaria</span><b>8%</b></li>
+              <li class="odds__item odds__item--mythic"><span data-i18n="tier.mythic">Mítica</span><b>6%</b></li>
+              <li class="odds__item odds__item--ancestral"><span data-i18n="tier.ancestral">Ancestral</span><b>5%</b></li>
+            </ul>
+          </div>
+          <p class="egg-zone__note" data-i18n="egg.note">¡Mucho más fácil que en el juego! Puedes cobrar hasta 5 míticas, 5 legendarias y 2 ancestrales al día por cuenta.</p>
         </div>
 
         <div class="egg-stage">
-          <button class="egg" type="button" id="egg" aria-label="Tocar el huevo" aria-describedby="egg-hint">
+          <button class="egg" type="button" id="egg" aria-label="Tocar el huevo" aria-describedby="egg-hint" data-track="egg-tap">
             <svg viewBox="0 0 200 250" class="egg__svg" aria-hidden="true">
               <defs>
                 <radialGradient id="shell" cx="38%" cy="30%" r="75%">
@@ -230,48 +277,51 @@
     </section>
 
     <!-- Creadores del programa (carrusel, /js/creators.js) -->
-    <section class="cc" data-creators hidden aria-labelledby="cc-title">
+    <section class="cc" data-creators data-section="creadores" hidden aria-labelledby="cc-title">
       <div class="wrap">
         <div class="cc__head">
           <div>
-            <h2 class="section-title" id="cc-title">Nuestros creadores</h2>
-            <p class="section-lead">Ellos graban Sky Eggs. ¡Síguelos en sus redes! <span class="cc__count"><span data-creators-count></span> en el programa</span></p>
+            <h2 class="section-title" id="cc-title" data-i18n="cc.title">Nuestros creadores</h2>
+            <p class="section-lead"><span data-i18n="cc.lead">Ellos graban Sky Eggs. ¡Síguelos en sus redes!</span> <span class="cc__count"><span data-creators-count></span> <span data-i18n="cc.count">en el programa</span></span></p>
           </div>
           <div class="cc__arrows">
-            <button class="cc__prev" type="button" aria-label="Ver creadores anteriores">‹</button>
-            <button class="cc__next" type="button" aria-label="Ver más creadores">›</button>
+            <button class="cc__prev" type="button" aria-label="Ver creadores anteriores" data-i18n-attr="aria-label:cc.prev">‹</button>
+            <button class="cc__next" type="button" aria-label="Ver más creadores" data-i18n-attr="aria-label:cc.next">›</button>
           </div>
         </div>
         <div class="cc__track" role="list" tabindex="0" aria-label="Creadores de contenido de Sky Eggs"></div>
-        <p class="cc__cta"><a href="/creadores/">¿Haces videos de Sky Eggs? Únete al programa de creadores →</a></p>
+        <p class="cc__cta"><a href="/creadores/" data-i18n="cc.cta">¿Haces videos de Sky Eggs? Únete al programa de creadores →</a></p>
       </div>
     </section>
 
     <!-- Discord -->
-    <section class="discord" aria-labelledby="discord-title">
+    <section class="discord" data-section="discord" aria-labelledby="discord-title">
       <div class="wrap discord__inner">
-        <img class="discord__img" src="/img/discord.webp" width="960" height="536" loading="lazy" alt="Banner del Discord de Sky Eggs con mascotas y el logo de Discord">
+        <img class="discord__img" src="/img/discord.webp" width="960" height="536" loading="lazy" alt="Banner del Discord de Sky Eggs con mascotas y el logo de Discord" data-i18n-attr="alt:dc.alt">
         <div class="discord__copy">
-          <h2 class="section-title section-title--light" id="discord-title">Únete a la comunidad</h2>
-          <p>En nuestro Discord te enteras primero de las actualizaciones, encuentras códigos, haces intercambios y juegas con otros jugadores.</p>
-          <a class="btn btn--white" href="https://discord.gg/sTgtR7KdGQ" target="_blank" rel="noopener" data-track="discord-band">Entrar al Discord</a>
+          <h2 class="section-title section-title--light" id="discord-title" data-i18n="dc.title">Únete a la comunidad</h2>
+          <p data-i18n="dc.p">En nuestro Discord te enteras primero de las actualizaciones, encuentras códigos, haces intercambios y juegas con otros jugadores.</p>
+          <a class="btn btn--white" href="https://discord.gg/sTgtR7KdGQ" target="_blank" rel="noopener" data-track="discord-band" data-i18n="dc.btn">Entrar al Discord</a>
         </div>
       </div>
     </section>
   </main>
 
-  <footer class="footer">
+  <footer class="footer" data-section="footer">
     <div class="wrap footer__inner">
       <div class="footer__cta">
-        <p class="footer__title">¿Listo para despegar?</p>
-        <a class="btn btn--yolk btn--lg" href="https://www.roblox.com/es/games/77372347150746/Huevos-del-cielo" target="_blank" rel="noopener" data-track="play-footer">Jugar gratis en Roblox</a>
+        <p class="footer__title" data-i18n="ft.title">¿Listo para despegar?</p>
+        <a class="btn btn--yolk btn--lg" href="https://www.roblox.com/es/games/77372347150746/Huevos-del-cielo" target="_blank" rel="noopener" data-track="play-footer" data-i18n="ft.play">Jugar gratis en Roblox</a>
       </div>
-      <p class="footer__legal">Sky Eggs (Huevos del cielo) es un juego creado en Roblox. Esta página no está afiliada a Roblox Corporation. Roblox es una marca registrada de Roblox Corporation.</p>
+      <p class="footer__legal" data-i18n="ft.legal">Sky Eggs (Huevos del cielo) es un juego creado en Roblox. Esta página no está afiliada a Roblox Corporation. Roblox es una marca registrada de Roblox Corporation.</p>
       <p class="footer__legal">© <span id="year">2026</span> Sky Eggs</p>
     </div>
   </footer>
 
+  <script src="/js/track.js?v=__ASSET_V__" defer></script>
+  <script src="/js/nav.js?v=__ASSET_V__" defer></script>
   <script src="/js/main.js?v=__ASSET_V__" defer></script>
+  <script src="/js/eggs.js?v=__ASSET_V__" defer></script>
   <script src="/js/creators.js?v=__ASSET_V__" defer></script>
 </body>
 </html>
