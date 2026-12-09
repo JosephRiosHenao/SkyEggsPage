@@ -39,12 +39,15 @@ test("país por IP: cabecera de Cloudflare, IP privada, caché y fallo del servi
   const c = cfg();
   _geoCache.clear();
   let calls = 0;
-  const ok = async (url) => { calls++; assert.match(url, /^https:\/\/geo\.test\/8\.8\.8\.8$/); return { ok: true, json: async () => ({ ip: "8.8.8.8", country: "US" }) }; };
+  const ok = async (url) => { calls++; assert.match(url, /8\.8\.8\.8/); return { ok: true, json: async () => (url.includes("geo.test") ? { ip: "8.8.8.8", country: "US" } : { country_code: "US" }) }; };
   assert.equal(await countryOf(c, "1.2.3.4", { "cf-ipcountry": "co" }, ok), "CO");
   assert.equal(await countryOf(c, "192.168.1.5", {}, ok), null);
   assert.equal(await countryOf(c, "8.8.8.8", {}, ok), "US");
-  assert.equal(await countryOf(c, "8.8.8.8", {}, ok), "US");
-  assert.equal(calls, 1); // segunda vez desde la caché
+  assert.equal(await countryOf(c, "::ffff:8.8.8.8", {}, ok), "US");
+  assert.equal(calls, 2); // dos servicios la primera vez, luego caché
+  // los servicios no coinciden: gana el país hispanohablante
+  const split = async (url) => ({ ok: true, json: async () => (url.includes("geo.test") ? { country: "US" } : { country_code: "CO" }) });
+  assert.equal(await countryOf(c, "181.50.1.1", {}, split), "CO");
   const down = async () => { throw new Error("timeout"); };
   assert.equal(await countryOf(c, "9.9.9.9", {}, down), null);
   assert.equal(await countryOf({ ...c, geo: { url: "off" } }, "7.7.7.7", {}, ok), null);
