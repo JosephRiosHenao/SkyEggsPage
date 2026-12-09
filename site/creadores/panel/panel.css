@@ -686,3 +686,7 @@ a.plat:hover { border-color: var(--ink); }
 .insights li { padding: .6rem .85rem; border-radius: 14px; background: var(--surface-2); border: 2px solid var(--border); font-weight: 700; line-height: 1.4; }
 .box h3 { font-family: var(--display); font-weight: 400; font-size: 1.1rem; margin: .4rem 0 0; }
 .box details summary { cursor: pointer; font-weight: 800; }
+
+/* Idioma (js/i18n.js): en inglés se espera a traducir antes de mostrar */
+html[data-lang="en"]:not(.i18n-ready) body { visibility: hidden; }
+.lang-toggle { font-weight: 800; letter-spacing: .02em; }

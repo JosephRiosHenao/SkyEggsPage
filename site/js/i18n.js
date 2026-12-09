@@ -1,27 +1,36 @@
-// Idioma de la página (2026-12-08): español en países hispanohablantes, inglés en el resto, según la IP
-// (GET /api/geo). Mientras llega la respuesta (solo la primera visita) se usa el idioma del navegador.
-// El visitante puede cambiarlo con el botón ES/EN (se recuerda) o con ?lang=en / ?lang=es.
-// Se carga en <head> SIN defer para poner el idioma antes de pintar.
+// Idioma de TODA la web (2026-12-08): español si el país de la IP habla español o si el navegador está en
+// español; inglés en el resto. El visitante puede cambiarlo con ES/EN (se recuerda), ?lang=en|es, y
+// ?lang=auto vuelve a la detección automática. Se carga en <head> SIN defer para no parpadear.
 //
-// Marcado: data-i18n="clave" (reemplaza el contenido) y data-i18n-attr="aria-label:clave;placeholder:clave".
-// El HTML trae el español; aquí solo está el inglés. Los textos de los scripts usan SE.t("es", "en").
+// Dos formas de traducir:
+//  1. data-i18n="clave" / data-i18n-attr="aria-label:clave" con el diccionario EN de abajo (portada).
+//  2. Diccionario de frases: cada página registra { "texto en español": "English" } con SE.addDict()
+//     (archivos /js/lang/*.js) y se traducen todos los textos y atributos de la página, también los que
+//     los scripts agregan después (MutationObserver). SE.addPatterns() para textos con números.
+// Los textos de los scripts también pueden usar SE.t("es", "en").
 (() => {
   const KEY = "se-lang";
-  const GEO = "se-geo";
-  const GEO_TTL = 7 * 86_400_000;
+  const GEO = "se-geo2";
+  const GEO_TTL = 86_400_000; // 1 día (si no se supo el país, se vuelve a preguntar en la próxima visita)
   const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
   const set = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
+  const del = (k) => { try { localStorage.removeItem(k); } catch { /* nada */ } };
   const ok = (l) => l === "es" || l === "en";
 
   let qs = null;
   try { qs = new URLSearchParams(location.search).get("lang"); } catch { /* URL rara */ }
   if (ok(qs)) set(KEY, qs);
+  if (qs === "auto") del(KEY);
+  try { localStorage.removeItem("se-geo"); } catch { /* formato viejo */ }
   const manual = ok(get(KEY)) ? get(KEY) : null;
   let geo = null;
   try { geo = JSON.parse(get(GEO) || "null"); } catch { geo = null; }
-  const geoFresh = geo && Date.now() - geo.at < GEO_TTL;
-  const browser = String((navigator.languages && navigator.languages[0]) || navigator.language || "es").toLowerCase().startsWith("es") ? "es" : "en";
-  const first = manual || (geoFresh && ok(geo.lang) ? geo.lang : null) || browser;
+  const geoFresh = Boolean(geo && geo.cc && Date.now() - geo.at < GEO_TTL);
+  const langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""]).map((x) => String(x).toLowerCase());
+  const browserEs = langs.some((x) => x.startsWith("es"));
+  // Español gana si cualquiera de las dos señales lo dice (público principal: Latinoamérica).
+  const decide = (ipLang) => (browserEs || ipLang === "es" ? "es" : ipLang || (langs[0] && !langs[0].startsWith("es") ? "en" : "es"));
+  const first = manual || decide(geoFresh ? geo.lang : null);
   const html = document.documentElement;
 
   const EN = {
@@ -77,16 +86,71 @@
   };
 
   const originals = new WeakMap(); // nodo → { html, attrs }
+  // Diccionario de frases (español → inglés) y patrones para textos con números.
+  const norm = (x) => String(x).replace(/\s+/g, " ").trim();
+  const TEXT = new Map();
+  const PATTERNS = [];
+  const textOrig = new WeakMap(); // nodo de texto → { es, en }
+  const attrOrig = new WeakMap(); // elemento → { attr: { es, en } }
+  const ATTRS = ["alt", "aria-label", "placeholder", "title"];
+  const lookup = (es) => {
+    const k = norm(es);
+    if (!k) return null;
+    if (TEXT.has(k)) return TEXT.get(k);
+    for (const [re, fn] of PATTERNS) { const m = k.match(re); if (m) return typeof fn === "function" ? fn(...m) : k.replace(re, fn); }
+    return null;
+  };
+  const SKIP = new Set(["SCRIPT", "STYLE", "CODE", "KBD", "PRE", "TEXTAREA", "NOSCRIPT"]);
+  const translateText = (node, lang) => {
+    const parent = node.parentElement;
+    if (!parent || SKIP.has(parent.tagName) || parent.closest("[data-i18n], [data-no-i18n], [contenteditable]")) return;
+    let o = textOrig.get(node);
+    if (!o || (node.data !== o.es && node.data !== o.en)) { o = { es: node.data, en: null }; textOrig.set(node, o); } // texto nuevo del script
+    if (lang === "en") {
+      if (o.en == null) {
+        const tr = lookup(o.es);
+        if (tr == null) return;
+        const lead = o.es.match(/^\s*/)[0], trail = o.es.match(/\s*$/)[0];
+        o.en = lead + tr + trail;
+      }
+      if (node.data !== o.en) node.data = o.en;
+    } else if (node.data !== o.es) node.data = o.es;
+  };
+  const translateAttrs = (elmt, lang) => {
+    if (elmt.closest("[data-no-i18n]")) return;
+    let o = attrOrig.get(elmt);
+    for (const a of ATTRS) {
+      if (!elmt.hasAttribute(a) || (a === "data-i18n-attr")) continue;
+      if (elmt.hasAttribute("data-i18n-attr") && elmt.getAttribute("data-i18n-attr").includes(`${a}:`)) continue;
+      if (!o) { o = {}; attrOrig.set(elmt, o); }
+      const cur = elmt.getAttribute(a);
+      if (!o[a] || (cur !== o[a].es && cur !== o[a].en)) o[a] = { es: cur, en: lookup(cur) };
+      const v = lang === "en" && o[a].en != null ? o[a].en : o[a].es;
+      if (cur !== v) elmt.setAttribute(a, v);
+    }
+  };
+  const translateTree = (root, lang) => {
+    if (!TEXT.size && !PATTERNS.length) return;
+    if (root.nodeType === 3) { translateText(root, lang); return; }
+    if (root.nodeType !== 1 && root.nodeType !== 9) return;
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const texts = [];
+    while (w.nextNode()) texts.push(w.currentNode);
+    for (const t of texts) translateText(t, lang);
+    if (root.nodeType === 1) translateAttrs(root, lang);
+    for (const e of root.querySelectorAll(ATTRS.map((a) => `[${a}]`).join(","))) translateAttrs(e, lang);
+  };
+
   const apply = (root = document) => {
     const lang = window.SE.lang;
-    // Páginas aún solo en español (/creadores/, /staff/): se traduce el menú, el contenido queda en español.
-    html.lang = html.hasAttribute("data-i18n-partial") ? "es" : lang;
+    html.lang = lang;
     html.dataset.lang = lang;
     for (const node of root.querySelectorAll("[data-i18n]")) {
       if (!originals.has(node)) originals.set(node, { html: node.innerHTML, attrs: {} });
       const key = node.getAttribute("data-i18n");
       // Textos propios (sin datos del visitante): innerHTML es seguro aquí.
-      node.innerHTML = lang === "en" && EN[key] != null ? EN[key] : originals.get(node).html;
+      const v = lang === "en" ? (EN[key] != null ? EN[key] : lookup(originals.get(node).html)) : null;
+      node.innerHTML = v != null ? v : originals.get(node).html;
     }
     for (const node of root.querySelectorAll("[data-i18n-attr]")) {
       if (!originals.has(node)) originals.set(node, { html: null, attrs: {} });
@@ -99,12 +163,29 @@
         if (v != null) node.setAttribute(attr, v);
       }
     }
-    const t = document.querySelector("title[data-i18n-title]");
+    if (document.body) translateTree(root === document ? document.body : root, lang);
+    const t = document.querySelector("title");
     if (t) {
       if (!t.dataset.es) t.dataset.es = t.textContent;
-      t.textContent = lang === "en" && EN[t.dataset.i18nTitle] ? EN[t.dataset.i18nTitle] : t.dataset.es;
+      const tr = lang === "en" ? (t.dataset.i18nTitle && EN[t.dataset.i18nTitle]) || lookup(t.dataset.es) : null;
+      t.textContent = tr || t.dataset.es;
     }
     html.classList.add("i18n-ready");
+  };
+
+  // Contenido que agregan los scripts (carruseles, panel): se traduce al aparecer.
+  let observer = null;
+  const watch = () => {
+    if (observer || !document.body || !("MutationObserver" in window)) return;
+    observer = new MutationObserver((muts) => {
+      if (window.SE.lang !== "en") return;
+      for (const m of muts) {
+        if (m.type === "characterData") translateText(m.target, "en");
+        else if (m.type === "attributes") translateAttrs(m.target, "en");
+        else for (const n of m.addedNodes) { translateTree(n, "en"); if (n.nodeType === 1) for (const d of [n, ...n.querySelectorAll("[data-i18n]")]) if (d.hasAttribute && d.hasAttribute("data-i18n")) apply(d.parentElement || d); }
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
   };
 
   window.SE = {
@@ -114,6 +195,11 @@
     t: (es, en) => (window.SE.lang === "en" ? en : es),
     en: (key) => EN[key],
     apply,
+    addDict(dict) {
+      for (const [es, en] of Object.entries(dict || {})) TEXT.set(norm(es), en);
+      if (document.body && window.SE.lang === "en") apply();
+    },
+    addPatterns(list) { PATTERNS.push(...(list || [])); if (document.body && window.SE.lang === "en") apply(); },
     setLang(lang, isManual) {
       if (!ok(lang)) return;
       if (isManual) { set(KEY, lang); window.SE.source = "manual"; }
@@ -122,26 +208,42 @@
       apply();
       document.dispatchEvent(new CustomEvent("se:lang", { detail: { lang, manual: Boolean(isManual) } }));
     },
+    // Volver a la detección automática (quita la elección manual).
+    auto() { del(KEY); window.SE.source = "auto"; window.SE.setLang(decide(window.SE.ipLang || null), false); },
   };
-  if (!html.hasAttribute("data-i18n-partial")) html.lang = first;
+  html.lang = first;
   html.dataset.lang = first;
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => apply(), { once: true });
-  else apply();
+  // Botones ES/EN sueltos (panel): [data-lang-toggle] alterna el idioma y muestra cuál está activo.
+  const paintToggles = () => {
+    for (const b of document.querySelectorAll("[data-lang-toggle]")) {
+      b.textContent = window.SE.lang === "en" ? "EN · ES" : "ES · EN";
+      b.title = window.SE.lang === "en" ? "Cambiar a español" : "Switch to English";
+      if (!b.dataset.bound) {
+        b.dataset.bound = "1";
+        b.setAttribute("data-no-i18n", "");
+        b.addEventListener("click", () => { window.SE.setLang(window.SE.lang === "en" ? "es" : "en", true); if (window.SE_TRACK) window.SE_TRACK("lang", window.SE.lang, null, "toggle"); });
+      }
+    }
+  };
+  document.addEventListener("se:lang", paintToggles);
+  const ready = () => { apply(); watch(); paintToggles(); };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready, { once: true });
+  else ready();
   // Por si algo falla: nunca dejar la página oculta.
   setTimeout(() => html.classList.add("i18n-ready"), 1500);
 
-  // Primera visita (o geo vieja): pregunta el país por la IP y cambia si no lo eligió el visitante.
+  // País por la IP (una vez al día). Si el visitante no eligió a mano, se aplica.
   if (!geoFresh) {
     fetch("/api/geo", { headers: { accept: "application/json" } })
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
         if (!j) return;
-        set(GEO, JSON.stringify({ lang: j.lang || null, cc: j.country || null, at: Date.now() }));
+        if (j.country) set(GEO, JSON.stringify({ lang: j.lang || null, cc: j.country, at: Date.now() }));
         window.SE.country = j.country || null;
-        if (!manual && ok(j.lang) && j.lang !== window.SE.lang) { window.SE.source = "ip"; window.SE.setLang(j.lang, false); }
-        else if (!manual && ok(j.lang)) window.SE.source = "ip";
+        window.SE.ipLang = j.lang || null;
+        if (!manual) { window.SE.source = j.country ? "ip" : "browser"; window.SE.setLang(decide(j.lang || null), false); }
       })
-      .catch(() => { /* sin red: queda el idioma del navegador */ });
-  }
+      .catch(() => { /* sin red: queda la decisión por el navegador */ });
+  } else window.SE.ipLang = geo.lang;
 })();

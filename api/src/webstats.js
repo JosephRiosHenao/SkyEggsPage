@@ -57,24 +57,33 @@ const PRIVATE_IP = /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.
 const geoCache = new Map(); // ip → { cc, at }
 const GEO_TTL = 24 * 3_600_000;
 
-export async function countryOf(cfg, ip, headers = {}, fetchImpl = fetch) {
+// Dos servicios gratuitos sin clave, en paralelo: si alguno dice un país hispanohablante, gana ese
+// (algunas IP de Latinoamérica salen mal en una sola base). GEO_LOOKUP_URL cambia el primero; "off" apaga.
+const parseCc = (j) => {
+  const v = String(j?.country_code || j?.countryCode || (typeof j?.country === "string" && j.country.length === 2 ? j.country : "") || "").toUpperCase();
+  return /^[A-Z]{2}$/.test(v) ? v : null;
+};
+async function ask(url, cfg, fetchImpl) {
+  try {
+    const r = await fetchImpl(url, { signal: AbortSignal.timeout(cfg.geo?.timeoutMs || 1500), headers: { accept: "application/json" } });
+    return r.ok ? parseCc(await r.json()) : null;
+  } catch { return null; }
+}
+export async function countryOf(cfg, rawIp, headers = {}, fetchImpl = fetch) {
   const cf = String(headers["cf-ipcountry"] || "").toUpperCase();
-  if (/^[A-Z]{2}$/.test(cf) && cf !== "XX") return cf;
+  if (/^[A-Z]{2}$/.test(cf) && cf !== "XX" && cf !== "T1") return cf;
+  const ip = String(rawIp || "").replace(/^::ffff:/i, "");
   if (!ip || ip === "?" || PRIVATE_IP.test(ip)) return null;
   const hit = geoCache.get(ip);
   if (hit && Date.now() - hit.at < GEO_TTL) return hit.cc;
   const base = cfg.geo?.url ?? "https://api.country.is/";
   if (!base || base === "off") return null;
-  let cc = null;
-  try {
-    const r = await fetchImpl(`${base}${encodeURIComponent(ip)}`, { signal: AbortSignal.timeout(cfg.geo?.timeoutMs || 1500), headers: { accept: "application/json" } });
-    if (r.ok) {
-      const j = await r.json();
-      const v = String(j.country || j.country_code || j.countryCode || "").toUpperCase();
-      cc = /^[A-Z]{2}$/.test(v) ? v : null;
-    }
-  } catch { cc = null; }
-  geoCache.set(ip, { cc, at: Date.now() });
+  const urls = [`${base}${encodeURIComponent(ip)}`];
+  if (cfg.geo?.fallback !== "off") urls.push(`${cfg.geo?.fallback || "https://ipwho.is/"}${encodeURIComponent(ip)}?fields=country_code`);
+  const answers = (await Promise.all(urls.map((u) => ask(u, cfg, fetchImpl)))).filter(Boolean);
+  const cc = answers.find((c) => SPANISH_COUNTRIES.has(c)) || answers[0] || null;
+  // Sin respuesta: caché corta (5 min) para reintentar pronto.
+  geoCache.set(ip, { cc, at: cc ? Date.now() : Date.now() - GEO_TTL + 5 * 60_000 });
   if (geoCache.size > 20_000) geoCache.delete(geoCache.keys().next().value);
   return cc;
 }

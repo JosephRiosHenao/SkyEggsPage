@@ -29,7 +29,7 @@ const taskRows = TASKS.map((t) => `
               <tr><th scope="row">${esc(t.name)}<span>${esc(t.desc)}</span></th>${RANKS.map((r) => `<td>${cell(t, r.key)}</td>`).join("")}<td>${t.track === "auto" ? "Automática" : "Con evidencia"}</td></tr>`).join("");
 // (las metas de arriba son las de por defecto)
 const html = `<!doctype html>
-<html lang="es" data-i18n-partial>
+<html lang="es">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -51,6 +51,8 @@ const html = `<!doctype html>
   <link rel="stylesheet" href="/css/styles.css?v=__ASSET_V__">
   <link rel="stylesheet" href="/creadores/creadores.css?v=__ASSET_V__">
   <script src="/js/i18n.js?v=__ASSET_V__"></script>
+  <script src="/js/lang/common.js?v=__ASSET_V__"></script>
+  <script src="/js/lang/staff.js?v=__ASSET_V__"></script>
   <link rel="stylesheet" href="/staff/staff.css?v=__ASSET_V__">
 </head>
 <body class="cr st">
