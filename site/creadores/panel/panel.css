@@ -690,3 +690,54 @@ a.plat:hover { border-color: var(--ink); }
 /* Idioma (js/i18n.js): en inglés se espera a traducir antes de mostrar */
 html[data-lang="en"]:not(.i18n-ready) body { visibility: hidden; }
 .lang-toggle { font-weight: 800; letter-spacing: .02em; }
+
+/* ---------- Borradores (2026-12-11) ---------- */
+.draft-status { margin: .35rem 0 0; min-height: 1.2em; }
+.linkish { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; }
+
+/* ---------- Reportes de jugadores (2026-12-11) ---------- */
+.case { position: relative; padding-left: 1.3rem; }
+.case::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px; border-radius: 16px 0 0 16px; background: var(--border); }
+.case--critical::before { background: var(--bad); }
+.case--high::before { background: #f97316; }
+.case--medium::before { background: var(--yolk); }
+.case--low::before { background: var(--hierba); }
+.case .chips { align-items: center; }
+.case__reason { margin: .45rem 0 0; padding: .45rem .7rem; border-radius: 12px; background: var(--surface-1); border: 2px dashed var(--border); font-size: .92rem; overflow-wrap: anywhere; }
+.case-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.case-grid > div { display: grid; gap: 1rem; min-width: 0; }
+.case-grid .box { margin: 0; }
+@media (max-width: 1000px) { .case-grid { grid-template-columns: 1fr; } }
+.box--verdict { border-color: var(--ink); box-shadow: 0 5px 0 var(--hierba); }
+.falses { display: grid; gap: .25rem; border: 2px solid var(--border); border-radius: 14px; padding: .6rem .8rem; }
+.falses legend { font-weight: 800; font-size: .92rem; padding: 0 .3rem; }
+.timeline { list-style: none; margin: .6rem 0 0; padding: 0 0 0 1rem; border-left: 3px solid var(--grid); display: grid; gap: .7rem; max-height: 560px; overflow: auto; }
+.timeline__i { position: relative; }
+.timeline__i::before { content: ""; position: absolute; left: calc(-1rem - 8px); top: .35rem; width: 11px; height: 11px; border-radius: 50%; background: var(--surface-1); border: 3px solid var(--accent); }
+.timeline__i--report::before { border-color: var(--bad); }
+.timeline__i--verdict::before { border-color: var(--hierba); background: var(--hierba); }
+.timeline__i--online::before { border-color: var(--good); }
+.timeline__i p { margin: .2rem 0 0; font-size: .92rem; overflow-wrap: anywhere; }
+.heat { display: grid; grid-template-columns: 2.4rem repeat(24, minmax(0, 1fr)); gap: 2px; margin: .6rem 0 .8rem; font-size: .68rem; font-weight: 800; color: var(--text-muted); }
+.heat__h { text-align: center; }
+.heat__d { align-self: center; }
+.heat__c { --a: 0; aspect-ratio: 1; min-height: 10px; border-radius: 3px; background: color-mix(in srgb, var(--accent) calc(var(--a) * 100%), var(--surface-2)); border: 1px solid var(--grid); }
+
+/* ---------- Historial ---------- */
+.hist summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.hist summary::-webkit-details-marker { display: none; }
+.hist summary::before { content: "▸"; font-weight: 900; transition: transform .15s; }
+.hist[open] summary::before { transform: rotate(90deg); }
+.kvs { display: grid; gap: .35rem; margin: .7rem 0 0; }
+.kv { display: grid; grid-template-columns: minmax(120px, 230px) 1fr; gap: .6rem; padding-top: .35rem; border-top: 2px solid var(--grid); }
+.kv dt { font-weight: 800; color: var(--text-secondary); font-size: .88rem; }
+.kv dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+@media (max-width: 640px) { .kv { grid-template-columns: 1fr; gap: .1rem; } }
+
+/* ---------- Invitación ---------- */
+.invite-card { text-align: center; max-width: 560px; margin: 1rem auto; }
+.invite-card__egg { font-size: 3rem; margin: 0; }
+.invite-card .form-actions { justify-content: center; }
+.sessions { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
+.sessions li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem .8rem; padding: .4rem .6rem; border-radius: 10px; background: var(--surface-2); font-size: .9rem; }
+.timeline { margin-left: .5rem; }

@@ -13,7 +13,12 @@
     link_roblox: "Vincula tu cuenta de Roblox para seguir usando el panel.",
     creator_only: "Esta sección es para creadores con el rol de Content Creator en Discord.",
     forbidden: "No tienes permiso para esto.",
-    slow_down: "Vas muy rápido. Espera un momento.",
+    slow_down: "Vas muy rápido. Tu texto sigue guardado: espera un momento y vuelve a enviar.",
+    network: "Sin conexión con la página. Tu texto sigue guardado en este navegador: revisa tu internet y vuelve a enviar.",
+    server_error: "La página tuvo un problema. Tu texto sigue guardado: inténtalo de nuevo en un momento.",
+    invite_invalid: "Esa invitación ya no sirve: se usó, venció o la cancelaron. Pide una nueva.",
+    already_claimed: "Otra persona ya está siguiendo este caso.",
+    reason_short: "Escribe un motivo un poco más largo.",
     already_pending: "Ya tienes una solicitud en revisión.",
     already_approved: "Tu solicitud ya fue aprobada.",
     wait_after_reject: "Tu última solicitud fue rechazada. Puedes volver a aplicar 7 días después.",
@@ -132,9 +137,11 @@
     const init = body === undefined ? {} : raw
       ? { method: "POST", headers: { "content-type": raw.type }, body: raw }
       : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
-    const res = await fetch(path, { credentials: "same-origin", ...init });
+    let res;
+    try { res = await fetch(path, { credentials: "same-origin", ...init }); }
+    catch { throw Object.assign(new Error("network"), { status: 0 }); }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || "error"), { status: res.status, field: data.field || null });
+    if (!res.ok) throw Object.assign(new Error(data.error || (res.status >= 500 ? "server_error" : "error")), { status: res.status, field: data.field || null, retryAfter: Number(data.retryAfter || res.headers.get("retry-after")) || 0 });
     return data;
   }
   function flash(text, kind = "ok") {
@@ -144,22 +151,114 @@
     if (kind === "ok") setTimeout(() => box.remove(), 6000);
   }
   const errText = (e) => {
-    const base = ERRORS[e.message] || "Algo salió mal. Inténtalo de nuevo.";
+    if (e.message === "slow_down" && e.retryAfter) return `Vas muy rápido. Tu texto sigue guardado: espera ${e.retryAfter > 90 ? `${Math.ceil(e.retryAfter / 60)} min` : `${e.retryAfter} s`} y vuelve a enviar.`;
+    const base = ERRORS[e.message] || "Algo salió mal. Tu texto sigue guardado: inténtalo de nuevo.";
     if (!e.field) return base;
     const q = staffProgram?.questions?.find((x) => x.key === e.field);
     return `${base} (${q ? q.label : e.field})`;
   };
   // Botón que llama a la API, se desactiva mientras tanto y avisa del resultado.
+  // Nunca se borra lo escrito si algo falla: el borrador se guarda solo y se limpia cuando el envío sale bien.
   async function act(btn, fn, okText, after) {
+    if (btn.disabled) return; // doble clic: no se envía dos veces
     btn.disabled = true;
+    let wait = 0;
     try {
       const out = await fn();
+      clearDraftOf(btn);
       if (okText) flash(typeof okText === "function" ? okText(out) : okText, "ok");
       if (after) await after(out);
     } catch (e) {
-      if (e.status === 401 || e.message === "join_guild" || e.message === "link_roblox") return start();
+      saveDraftOf(btn);
+      if (e.status === 401 || e.message === "join_guild" || e.message === "link_roblox") {
+        flash("Tu sesión terminó. Tu texto quedó guardado: entra de nuevo y lo verás donde lo dejaste.", "bad");
+        return start();
+      }
       flash(errText(e), "bad");
-    } finally { btn.disabled = false; }
+      if (e.message === "slow_down") wait = Math.min(120, e.retryAfter || 10);
+    } finally {
+      if (!wait) btn.disabled = false;
+      else {
+        // Cuenta atrás en el botón: vuelve a activarse solo.
+        const label = btn.textContent;
+        const tickDown = () => {
+          if (wait <= 0 || !btn.isConnected) { btn.textContent = label; btn.disabled = false; return; }
+          btn.textContent = `Espera ${wait} s…`; wait--; setTimeout(tickDown, 1000);
+        };
+        tickDown();
+      }
+    }
+  }
+
+  // ---------- Borradores (localStorage) ----------
+  // Todo formulario del panel guarda lo que escribes mientras escribes: si recargas, se cierra la pestaña,
+  // se cae el internet o la sesión vence, al volver está todo. Se borra cuando el envío sale bien.
+  const DRAFT_PREFIX = "se-draft:";
+  const DRAFT_DAYS = 30;
+  const draftStore = {
+    get(k) { try { const v = JSON.parse(localStorage.getItem(DRAFT_PREFIX + k) || "null"); return v && Date.now() - (v._t || 0) < DRAFT_DAYS * 86_400_000 ? v : null; } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(DRAFT_PREFIX + k, JSON.stringify({ ...v, _t: Date.now() })); return true; } catch { return false; } },
+    del(k) { try { localStorage.removeItem(DRAFT_PREFIX + k); } catch { /* sin almacenamiento */ } },
+  };
+  // Limpia borradores viejos al abrir el panel.
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith(DRAFT_PREFIX)) draftStore.get(k.slice(DRAFT_PREFIX.length)) || localStorage.removeItem(k); } catch { /* sin almacenamiento */ }
+  const draftFields = (root) => [...root.querySelectorAll("input[name], textarea[name], select[name], [data-draft-field]")]
+    .filter((f) => !["file", "password", "hidden", "submit", "button"].includes(f.type) && !f.readOnly);
+  const fieldKey = (f) => f.name || f.dataset.draftField;
+  function readDraft(root) {
+    const out = {};
+    for (const f of draftFields(root)) {
+      const k = fieldKey(f);
+      if (f.type === "radio") { if (f.checked) out[k] = f.value; else if (!(k in out)) out[k] = null; }
+      else if (f.type === "checkbox") out[k] = f.checked;
+      else out[k] = f.value;
+    }
+    return out;
+  }
+  const hasText = (d) => Object.entries(d).some(([k, v]) => !k.startsWith("_") && ((typeof v === "string" && v.trim()) || v === true));
+  // root: <form> o cualquier contenedor. key: única por página/caso. extra: { get(), set(v) } para estado propio (cuenta elegida…).
+  function keepDraft(root, key, extra = null) {
+    if (!root || root._draftKey) return;
+    root._draftKey = key;
+    root._draftExtra = extra;
+    root.dataset.draftScope = "1";
+    const status = el("p", { class: "draft-status small muted", "aria-live": "polite" });
+    const saved = draftStore.get(key);
+    if (saved) {
+      for (const f of draftFields(root)) {
+        const k = fieldKey(f);
+        if (!(k in saved) || saved[k] == null) continue;
+        if (f.type === "radio") f.checked = f.value === saved[k];
+        else if (f.type === "checkbox") f.checked = saved[k] === true;
+        else if (!f.value || f.tagName === "SELECT") f.value = saved[k];
+      }
+      if (extra && saved._extra !== undefined) { try { extra.set(saved._extra); } catch { /* estado viejo */ } }
+      if (hasText(saved)) status.replaceChildren("💾 Recuperamos lo que habías escrito. ", el("button", { type: "button", class: "linkish", onclick: () => { draftStore.del(key); for (const f of draftFields(root)) { if (f.type === "radio" || f.type === "checkbox") f.checked = false; else if (f.tagName !== "SELECT") f.value = ""; } status.textContent = "Borrador borrado."; } }, "Empezar de cero"));
+    }
+    let timer = null;
+    const save = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const d = readDraft(root);
+        if (extra) { try { d._extra = extra.get(); } catch { /* nada */ } }
+        if (!hasText(d) && d._extra == null) { draftStore.del(key); return; }
+        if (draftStore.set(key, d)) status.textContent = `💾 Borrador guardado en este navegador (${new Date().toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })}).`;
+      }, 350);
+    };
+    root._draftSave = save;
+    root.addEventListener("input", save);
+    root.addEventListener("change", save);
+    const actions = root.querySelector(".form-actions");
+    if (actions) actions.after(status); else root.append(status);
+  }
+  const scopeOf = (node) => node?.closest?.("[data-draft-scope]") || null;
+  function clearDraftOf(btn) { const r = scopeOf(btn); if (r?._draftKey) { draftStore.del(r._draftKey); const st = r.querySelector(".draft-status"); if (st) st.textContent = ""; } }
+  function saveDraftOf(btn) { scopeOf(btn)?._draftSave?.(); }
+  // Tras pintar una página: todo <form> sin borrador propio guarda el suyo (clave = página + posición).
+  function autoDrafts(root, key) {
+    if (key.startsWith("admin-")) return; // ajustes: siempre los valores del servidor
+    for (const f of root.querySelectorAll("[data-draft-key]")) keepDraft(f, f.dataset.draftKey);
+    [...root.querySelectorAll("form:not([data-no-draft])")].forEach((f, i) => keepDraft(f, `${key}#${i}`));
   }
 
   // ---------- Estado ----------
@@ -174,6 +273,7 @@
   const isCreator = () => roles().creator || roles().admin;
   const isMod = () => roles().moderator || roles().admin;
   const isModJr = () => roles().modjr || isMod();
+  const isHelper = () => roles().helper || isModJr();
   const isAdmin = () => !!roles().admin;
   const staffRank = () => roles().staffRank || null;
 
@@ -192,6 +292,7 @@
         !roles().staffLinked && ["staff-vincular", "Vincular mi cuenta", "🔗"],
         roles().staffLinked && ["staff-tareas", "Mis tareas del mes", "✅"],
         roles().staffLinked && ["staff-excusas", "Excusas", "📝"],
+        !isModJr() && ["staff-reportes", "Reportes de jugadores", "🚨", st.reports],
         ["staff-guia", "Comandos y funciones", "🛡️"]] },
       { title: "Moderación de creadores", show: isMod(), items: [
         ["mod-solicitudes", "Solicitudes", "📝", len(q.applications)], ["mod-vinculos", "Vinculaciones", "🔗", len(q.links)],
@@ -199,11 +300,12 @@
         isAdmin() && ["mod-especiales", "Pedidos especiales", "👑", len(q.specials)],
         ["mod-creadores", "Creadores y métricas", "📊"], ["mod-avisos", "Avisos al buzón", "📬"], ["mod-antiguos", "Creadores antiguos", "⏳"]] },
       { title: "Staff", show: isModJr(), items: [
-        ["staff-reportes", "Reportes del juego", "📣", st.reports], ["staff-revision", "Tareas por revisar", "🧾", st.evidence],
+        ["staff-reportes", "Reportes de jugadores", "🚨", st.reports], ["staff-revision", "Tareas por revisar", "🧾", st.evidence],
         ["staff-excusas-revision", "Excusas por revisar", "📝", st.excuses],
         ["staff-equipo", "Equipo y métricas", "📈"],
         isMod() && ["staff-solicitudes", "Solicitudes de Helper", "🛟", (st.applications || 0) + (st.links || 0)],
-        isMod() && ["staff-ascensos", "Ascensos", "⬆️", st.promotions], isMod() && ["staff-antiguos", "Staff antiguo", "⏳"],
+        isMod() && ["staff-ascensos", "Ascensos", "⬆️", st.promotions], isMod() && ["staff-invitar", "Invitar al staff", "✉️"], isMod() && ["staff-antiguos", "Staff antiguo", "⏳"],
+        ["historial", "Historial", "🗂️"],
         !staffRank() && ["staff-guia", "Guía del staff", "🛡️"]] },
       { title: "Administración", show: isModJr(), items: [isAdmin() && ["admin-staff-ajustes", "Ajustes del staff", "⚙️"], !isAdmin() && ["admin-staff-ajustes", "Reglas del staff", "⚙️"],
         isAdmin() && ["admin-web", "Métricas de la página", "📈"], isAdmin() && ["admin-suerte", "Prueba tu suerte", "🥚"], isAdmin() && ["admin-relink", "Re-vincular Discord", "🔁"], isMod() && ["admin-discord", "Bot de Discord", "🤖"], isMod() && ["mod-registro", "Registro", "🗂️"]] },
@@ -221,10 +323,17 @@
       }, el("span", { class: "nav-item__icon", "aria-hidden": "true" }, icon), el("span", { class: "nav-item__label" }, label),
         count ? el("span", { class: "count" }, String(count)) : null)))));
   }
-  const loadQueue = async () => { if (isModJr()) { queue = await api("/api/mod/queue"); renderNav(); } return queue; };
+  const loadQueue = async () => { if (isHelper()) { queue = await api("/api/mod/queue"); renderNav(); } return queue; };
 
+  let routeParams = new URLSearchParams();
+  let pageTimer = null;
   async function show(key) {
     const allowed = allowedKeys();
+    // #pagina?param=valor (p. ej. #staff-reportes?caso=12): la parte después de «?» va en routeParams.
+    const [base, qs] = String(key || "").split("?");
+    key = base;
+    routeParams = new URLSearchParams(qs || "");
+    clearInterval(pageTimer);
     // Enlaces viejos (#moderacion) → primera página de moderación.
     if (key === "moderacion") key = "mod-solicitudes";
     if (!allowed.includes(key)) key = "inicio";
@@ -235,6 +344,7 @@
     section.replaceChildren(el("div", { class: "skeleton" }));
     try {
       if (RENDER[key]) await RENDER[key](section);
+      autoDrafts(section, key);
     } catch (e) {
       if (e.status === 401 || e.message === "join_guild" || e.message === "link_roblox") return start();
       section.replaceChildren(el("div", { class: "notice notice--bad" }, errText(e)));
@@ -535,7 +645,9 @@
     "staff-excusas-revision": modPage((b) => staffExcuseReview(b), "Excusas de rangos inferiores. Si apruebas la de un mes que ya cerró sin cumplir, se le quita esa falta (y la salida, si estaba pendiente)."),
     "admin-staff-ajustes": async (s) => adminStaffSettings(s),
     "staff-guia": async (s) => staffGuide(s),
-    "staff-reportes": modPage((b) => staffReports(b), "Reportes enviados desde el juego con ;Report. Resuélvelos con una nota de lo que hiciste."),
+    "staff-reportes": modPage((b) => staffCases(b), null, true),
+    "historial": modPage((b) => historyPage(b), null, true),
+    "staff-invitar": modPage((b) => staffInvites(b), "Crea un enlace privado para que alguien entre al staff con un rango, sin llenar el formulario. Solo tiene que entrar con Discord y tener su Roblox vinculado."),
     "staff-revision": modPage((b) => staffReview(b), "Evidencias de tareas del staff de rango inferior al tuyo."),
     "staff-equipo": modPage((b) => staffTeam(b)),
     "staff-solicitudes": modPage((b) => staffApplications(b), "Solicitudes para ser Helper y cuentas de staff antiguo por confirmar."),
@@ -546,6 +658,351 @@
     "admin-relink": modPage((b) => adminRelink(b), "Si alguien perdió el acceso a su Discord, genera un enlace privado: con él vincula su Discord nuevo y conserva todo lo que tenía."),
     "admin-discord": modPage((b) => adminDiscord(b), "Comprueba paso a paso que el bot pueda poner y quitar roles."),
   };
+
+  // ---------- Reportes de jugadores (casos con seguimiento) ----------
+  // Lista por prioridad → caso (#staff-reportes?caso=N) → ficha de jugador (#staff-reportes?jugador=nombre).
+  const LEVEL = { critical: ["🔴", "Crítica", "rejected"], high: ["🟠", "Alta", "pending"], medium: ["🟡", "Media", "contacted"], low: ["🟢", "Baja", "approved"] };
+  const CASE_ST = { open: ["pending", "Abierto"], valid: ["approved", "Válido"], invalid: ["rejected", "Falso"], inconclusive: ["", "Sin pruebas"] };
+  const CRED = { high: ["approved", "Alta"], medium: ["pending", "Media"], low: ["rejected", "Baja"] };
+  const DOW = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+  const dur = (ms) => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+  const presenceText = (p) => p.online ? `🟢 Conectado ahora (desde ${when(p.since)})` : p.lastSeen ? `⚫ Desconectado · visto ${ago(p.lastSeen)}` : "⚫ Nunca lo vimos en el juego";
+  const credPill = (c) => pill(CRED[c.level][0], `${CRED[c.level][1]} ${c.score} %${c.warnings ? ` · ⚠️ ${c.warnings}` : ""}`);
+  const robloxLink = (id, name) => link(`https://www.roblox.com/users/${id}/profile`, `@${name}`);
+  const copyBtn = (text, label) => btn(label, "btn--white", async (b) => { try { await navigator.clipboard.writeText(text); b.textContent = "¡Copiado!"; } catch { b.textContent = text; } });
+
+  async function staffCases(root) {
+    if (routeParams.get("caso")) return caseView(root, Number(routeParams.get("caso")));
+    if (routeParams.get("jugador")) return playerView(root, routeParams.get("jugador"));
+    const status = el("select", { "aria-label": "Estado" }, ...[["open", "Abiertos"], ["closed", "Cerrados"], ["valid", "Válidos"], ["invalid", "Falsos"], ["inconclusive", "Sin pruebas"], ["all", "Todos"]].map(([v, l]) => el("option", { value: v, selected: v === (routeParams.get("estado") || "open") }, l)));
+    const q = el("input", { type: "search", placeholder: "Buscar por jugador, reportante o #caso…", "aria-label": "Buscar" });
+    const who = el("input", { type: "search", placeholder: "Ficha de un jugador (usuario o ID)", "aria-label": "Ficha de jugador" });
+    const tiles = el("div", { class: "tiles tiles--4" });
+    const list = el("div", { class: "list" });
+    const paint = async (quiet) => {
+      if (!quiet) list.replaceChildren(el("div", { class: "skeleton" }));
+      const d = await api(`/api/mod/cases?status=${status.value}&q=${encodeURIComponent(q.value.trim())}`);
+      const st = d.stats;
+      tiles.replaceChildren(tile(String(st.open), "casos abiertos"), tile(String(st.online), "reportados conectados ahora", st.online ? "warn" : null),
+        tile(String(st.unanswered), "sin respuesta del staff", st.unanswered ? "warn" : null), tile(`${st.valid} / ${st.invalid}`, "válidos / falsos (total)", "good"));
+      list.replaceChildren(...(d.cases.length ? d.cases.map(caseCard) : [empty(status.value === "open" ? "No hay casos abiertos. ¡Todo tranquilo!" : "No hay casos en esta lista.")]));
+      if (d.total > d.cases.length) list.append(el("p", { class: "small muted" }, `Mostrando ${d.cases.length} de ${d.total}. Usa la búsqueda para afinar.`));
+      loadQueue().catch(() => {});
+    };
+    let t = null;
+    q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => paint(), 300); });
+    status.addEventListener("change", () => paint());
+    who.addEventListener("keydown", (e) => { if (e.key === "Enter" && who.value.trim()) location.hash = `staff-reportes?jugador=${encodeURIComponent(who.value.trim())}`; });
+    root.replaceChildren(
+      el("div", { class: "box" },
+        el("div", { class: "box-head" }, el("div", {}, el("h2", {}, "🚨 Reportes de jugadores"),
+          el("p", { class: "muted small" }, "Los jugadores reportan con el botón 🚩 del juego (o ;Report). Los reportes contra la misma persona se juntan en un caso. Helper: sigue el caso, únete a su servidor y da tu opinión. Moderator Jr y Moderator: dan el veredicto final.")),
+          el("div", { class: "form-actions box-head__tools" }, q, status)),
+        tiles),
+      el("div", { class: "box" }, list),
+      el("div", { class: "box" }, el("h3", {}, "🔎 Ficha de un jugador"), el("p", { class: "small muted" }, "Casos en su contra, reportes que hizo, credibilidad, advertencias y a qué horas se conecta."),
+        el("div", { class: "form-actions" }, who, btn("Ver ficha", "btn--yolk", () => { if (who.value.trim()) location.hash = `staff-reportes?jugador=${encodeURIComponent(who.value.trim())}`; }))));
+    await paint();
+    // En vivo: se refresca solo cada 40 s mientras sigas en la lista.
+    pageTimer = setInterval(() => { if (current === "staff-reportes" && !routeParams.get("caso") && document.visibilityState === "visible" && document.activeElement !== q) paint(true).catch(() => {}); }, 40_000);
+  }
+
+  function caseCard(c) {
+    const [le, ll, lp] = LEVEL[c.priority.level];
+    const open = c.status === "open";
+    return el("article", { class: `item case case--${open ? c.priority.level : "closed"}${open && c.presence.online && c.unanswered ? " item--urgent" : ""}` },
+      el("div", { class: "item__head" },
+        el("a", { class: "item__title", href: `#staff-reportes?caso=${c.id}` }, `${c.emoji} @${c.target.name}`),
+        el("span", { class: "chips" }, open ? pill(lp, `${le} ${ll}`) : null, pill(CASE_ST[c.status][0], CASE_ST[c.status][1]), el("span", { class: "small muted" }, `#${c.id}`))),
+      el("p", { class: "item__meta" }, `${c.categoryLabel} · ${c.reports} reporte(s) de ${c.reporters} persona(s)${c.credibilityAvg != null ? ` · credibilidad ${c.credibilityAvg} %` : ""}${c.prior.cases ? ` · ${c.prior.cases} caso(s) antes (${c.prior.valid} válidos)` : ""}`),
+      el("p", { class: "item__meta" }, open ? presenceText(c.presence) : `⚖️ ${c.verdict?.by || "—"} · ${when(c.verdict?.at)}`, " · ",
+        c.claimed ? `👀 Lo sigue ${c.claimed.name}` : open ? "Nadie lo sigue" : "", c.stances.confirm || c.stances.dismiss ? ` · Helpers: ✅ ${c.stances.confirm} ❎ ${c.stances.dismiss}` : ""),
+      c.lastReason ? el("p", { class: "case__reason" }, `“${c.lastReason}”`) : null,
+      el("div", { class: "item__actions" }, el("a", { class: "btn btn--mini btn--yolk", href: `#staff-reportes?caso=${c.id}` }, "Abrir caso"),
+        open && c.presence.online && c.presence.jobId ? el("span", { class: "small" }, "🎮 Puedes unirte a su servidor desde el caso") : null,
+        el("span", { class: "small muted" }, `Actualizado ${ago(c.updatedAt)}`)));
+  }
+
+  // Mapa de horas: filas = días (lunes a domingo), columnas = horas de Colombia; más oscuro = más minutos.
+  function heatmap(sch) {
+    const max = Math.max(1, ...sch.grid.flat());
+    const grid = el("div", { class: "heat", role: "img", "aria-label": `Horas de conexión de los últimos ${sch.days} días` },
+      el("span", {}), ...Array.from({ length: 24 }, (_, h) => el("span", { class: "heat__h" }, h % 3 === 0 ? String(h) : "")),
+      ...sch.grid.flatMap((r, d) => [el("span", { class: "heat__d" }, DOW[d]), ...r.map((m, h) => {
+        const cell = el("span", { class: "heat__c", title: `${DOW[d]} ${h}:00 – ${m} min` });
+        cell.style.setProperty("--a", String(m ? 0.15 + 0.85 * (m / max) : 0));
+        return cell;
+      })]));
+    return grid;
+  }
+
+  async function caseView(root, id) {
+    const d = await api(`/api/mod/case?id=${id}`);
+    const c = d.case;
+    const open = c.status === "open";
+    const [le, ll, lp] = LEVEL[c.priority.level];
+    const refresh = () => show(`staff-reportes?caso=${id}`);
+    const doAct = (b, body, ok) => act(b, () => api("/api/mod/case", { id, ...body }), ok, refresh);
+    const join = d.target.joinUrl ? el("a", { class: "btn btn--mini btn--green", href: d.target.joinUrl, target: "_blank", rel: "noopener",
+      onclick: () => { api("/api/mod/case", { id, action: "follow" }).catch(() => {}); } }, "🎮 Unirme a su servidor") : null;
+    const head = el("div", { class: "box" },
+      el("div", { class: "box-head" },
+        el("div", {}, el("p", { class: "small" }, el("a", { href: "#staff-reportes" }, "← Todos los casos")),
+          el("h2", {}, `${c.emoji} Caso #${c.id} · @${c.target.name}`),
+          el("div", { class: "chips" }, pill(CASE_ST[c.status][0], CASE_ST[c.status][1]), open ? pill(lp, `${le} Prioridad ${ll} (${c.priority.score})`) : null, pill("", c.categoryLabel),
+            c.claimed ? pill("contacted", `👀 ${c.claimed.name}`) : null)),
+        el("div", { class: "form-actions" }, join,
+          el("a", { class: "btn btn--mini btn--white", href: `https://www.roblox.com/users/${c.target.id}/profile`, target: "_blank", rel: "noopener" }, "👤 Perfil"),
+          copyBtn(`;follow ${c.target.name}`, "📋 Copiar ;follow"),
+          el("a", { class: "btn btn--mini btn--white", href: `#staff-reportes?jugador=${c.target.id}` }, "🔎 Ficha"))),
+      el("div", { class: "tiles tiles--4" },
+        tile(`${c.reports}`, `reportes de ${c.reporters} persona(s)`),
+        tile(c.credibilityAvg != null ? `${c.credibilityAvg} %` : "—", "credibilidad media de quienes reportan", c.credibilityAvg != null && c.credibilityAvg < 50 ? "warn" : null),
+        tile(c.presence.online ? "🟢" : "⚫", presenceText(c.presence), c.presence.online && open ? "warn" : null),
+        tile(`✅ ${c.stances.confirm} · ❎ ${c.stances.dismiss}`, "opinión de Helpers (válido · falso)")),
+      d.target.warnings.filter((w) => !w.revokedAt).length ? el("p", { class: "notice" }, `⚠️ @${c.target.name} también tiene ${d.target.warnings.filter((w) => !w.revokedAt).length} advertencia(s) por reportes falsos.`) : null,
+      !open && c.verdict ? el("div", { class: `notice ${c.status === "valid" ? "notice--ok" : ""}` },
+        el("strong", {}, `⚖️ Veredicto: ${CASE_ST[c.status][1]}`), ` · ${c.verdict.by} · ${when(c.verdict.at)}`,
+        c.status === "valid" && c.verdict.sanction ? ` · Sanción: ${c.verdict.sanction.startsWith("other:") ? c.verdict.sanction.slice(6) : c.verdict.sanctionLabel}` : "",
+        el("p", {}, c.verdict.note)) : null);
+
+    // Reportes (quién, credibilidad, motivo)
+    const VERD = { valid: ["approved", "Válido"], invalid: ["rejected", "Falso"], inconclusive: ["", "Sin pruebas"] };
+    const reportsBox = el("div", { class: "box" }, el("h3", {}, `🚩 Reportes (${d.reports.length})`),
+      el("div", { class: "list" }, ...d.reports.map((r) => el("article", { class: "item report" },
+        el("div", { class: "item__head" },
+          el("span", { class: "item__title" }, robloxLink(r.reporter.id, r.reporter.name), " ", el("a", { class: "small", href: `#staff-reportes?jugador=${r.reporter.id}` }, "ficha")),
+          el("span", { class: "chips" }, credPill(r.credibility), r.verdict ? pill(VERD[r.verdict][0], VERD[r.verdict][1]) : null, r.rewarded ? pill("approved", "🥚 5 huevos") : null)),
+        el("p", { class: "case__reason" }, el("strong", {}, `${r.categoryLabel}: `), r.reason),
+        el("p", { class: "item__meta small" }, [when(r.createdAt), r.sameServer ? "estaba en el mismo servidor" : r.online ? "el reportado estaba conectado" : "desde otro servidor",
+          r.lang ? `idioma ${r.lang.toUpperCase()}` : null, r.source === "button" ? "botón 🚩" : ";Report", `${r.credibility.valid} válidos · ${r.credibility.invalid} falsos · ${r.credibility.total} en total`].filter(Boolean).join(" · "))))));
+
+    // Conexión
+    const sch = d.schedule;
+    const sessions = sch.sessions.slice(0, 12);
+    const connBox = el("div", { class: "box" }, el("h3", {}, "🕒 Horario de conexión"),
+      el("p", { class: "small muted" }, `${presenceText(c.presence)} · ${sch.totalHours} h jugadas en los últimos ${sch.days} días (hora de Colombia). Úsalo para saber cuándo entrar a verificar.`),
+      heatmap(sch),
+      sessions.length ? el("ul", { class: "sessions" }, ...sessions.map((x, i) => el("li", {},
+        el("span", {}, el("strong", {}, when(x.start)), " → ", i === 0 && c.presence.online ? "🟢 sigue conectado" : new Date(x.end).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })),
+        el("span", { class: "small muted" }, `${dur(x.end - x.start + 60000)} · servidor …${String(x.jobId).slice(-6)}`)))) : empty("Todavía no tenemos sesiones de este jugador."));
+
+    // Trazabilidad
+    const EV = { report: "🚩 reportó", report_extra: "➕ añadió detalles", comment: "💬 comentó", claim: "👀 empezó a seguir el caso", release: "↩️ dejó el caso", follow: "🎮 se unió a su servidor",
+      verdict: "⚖️ dio el veredicto", reopen: "🔓 reabrió el caso", online: "🟢 aviso en Discord", reward: "🥚 premio", warning: "⚠️ advertencia", warning_revoked: "↩️ advertencia anulada", discord: "💬 Discord" };
+    const timeline = el("ol", { class: "timeline" }, ...d.events.slice().reverse().map((e) => el("li", { class: `timeline__i timeline__i--${e.kind}` },
+      el("div", { class: "small" }, el("strong", {}, e.actor || "Sistema"), ` ${e.stance === "confirm" ? "✅ cree que es válido" : e.stance === "dismiss" ? "❎ cree que es falso" : EV[e.kind] || e.kind}`, el("span", { class: "muted" }, ` · ${when(e.ts)}`)),
+      e.text ? el("p", {}, e.text) : null,
+      e.kind === "follow" && e.data ? el("p", { class: "small muted" }, e.data.online ? `Estaba conectado (servidor …${String(e.data.jobId || "").slice(-6)})` : "No estaba conectado") : null)));
+
+    // Acciones del staff: comentario + opinión, seguimiento
+    const stanceRow = el("fieldset", { class: "yesno" }, el("legend", {}, "Tu opinión"),
+      ...[["", "Solo comentar"], ["confirm", "✅ Creo que es válido"], ["dismiss", "❎ Creo que es falso"]].map(([v, l]) =>
+        el("label", { class: "check" }, el("input", { type: "radio", name: "stance", value: v, checked: v === "" }), l)));
+    const comment = el("textarea", { name: "text", rows: "3", maxlength: "1000", placeholder: "Qué viste: ¿lo seguiste? ¿vuela, atraviesa paredes, estafa…? ¿Tienes video? Pega el enlace aquí." });
+    const commentForm = el("form", { class: "form", "data-draft-key": `case-${id}-comment` }, open ? stanceRow : null, comment,
+      el("div", { class: "form-actions" }, el("button", { class: "btn btn--yolk", type: "submit" }, "Publicar"),
+        open && (!c.claimed || c.claimed.id === me.user.id || isModJr()) ? btn(c.claimed?.id === me.user.id ? "Dejar de seguir" : c.claimed ? "Tomar el caso" : "👀 Lo sigo yo", "btn--white", (b) => doAct(b, { action: c.claimed?.id === me.user.id ? "release" : "claim" }, c.claimed?.id === me.user.id ? "Dejaste el caso." : "Ahora sigues el caso: te avisamos en Discord cuando se conecte.")) : null));
+    commentForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const f = new FormData(commentForm);
+      doAct(e.submitter, { action: "comment", text: f.get("text"), stance: f.get("stance") || null }, "Publicado en el caso (y en Discord).");
+    });
+    const actBox = el("div", { class: "box" }, el("h3", {}, "💬 Seguimiento"),
+      el("p", { class: "small muted" }, open ? "Todo lo que pongas aquí queda en la trazabilidad del caso y actualiza su mensaje en Discord." : "El caso está cerrado: puedes dejar notas."), commentForm);
+
+    // Veredicto (Moderator Jr, Moderator, Admin)
+    let verdictBox = null;
+    if (open && isModJr()) {
+      const result = el("fieldset", { class: "yesno" }, el("legend", {}, "Veredicto final"),
+        ...[["valid", "✅ Válido (era verdad)"], ["invalid", "❌ Falso"], ["inconclusive", "❔ Sin pruebas suficientes"]].map(([v, l]) =>
+          el("label", { class: "check" }, el("input", { type: "radio", name: "result", value: v, required: true }), l)));
+      const sanction = el("select", { name: "sanction" }, ...d.sanctions.map((x) => el("option", { value: x.key }, x.label)));
+      const sanctionText = el("input", { name: "sanctionText", maxlength: "120", placeholder: "¿Cuál?" });
+      const sanctionRow = el("div", { class: "row" }, el("label", {}, "Sanción aplicada", sanction), el("label", {}, "Otra sanción", sanctionText));
+      const falses = el("fieldset", { class: "falses" }, el("legend", {}, "¿Qué reportes fueron falsos o sin motivo? (advertencia al reportante)"),
+        ...d.reports.map((r) => el("label", { class: "check" }, el("input", { type: "checkbox", name: `false_${r.id}`, value: String(r.id) }), `@${r.reporter.name}: ${r.reason.slice(0, 80)}`)));
+      const note = el("textarea", { name: "note", rows: "3", required: true, maxlength: "1000", placeholder: "Qué verificaste y por qué decides esto (lo verá el staff en Discord)." });
+      const preview = el("p", { class: "small" });
+      const vform = el("form", { class: "form", "data-draft-key": `case-${id}-verdict` }, result, sanctionRow, falses, el("label", {}, "Nota del veredicto", note), preview,
+        el("div", { class: "form-actions" }, el("button", { class: "btn btn--green", type: "submit" }, "Cerrar caso con este veredicto")));
+      const sync = () => {
+        const r = new FormData(vform).get("result");
+        sanctionRow.hidden = r !== "valid";
+        sanctionText.hidden = sanction.value !== "other";
+        falses.hidden = r !== "invalid";
+        preview.textContent = r === "valid" ? `🥚 ${c.reporters} persona(s) recibirán 5 huevos aleatorios en su buzón.` : r === "invalid" ? "Los reportes que marques reciben una advertencia y su credibilidad baja." : r === "inconclusive" ? "Nadie recibe premio ni advertencia." : "";
+      };
+      vform.addEventListener("change", sync); sync();
+      vform.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const f = new FormData(vform);
+        const falseReports = d.reports.filter((r) => f.get(`false_${r.id}`)).map((r) => r.id);
+        doAct(e.submitter, { action: "verdict", result: f.get("result"), sanction: f.get("sanction"), sanctionText: f.get("sanctionText"), note: f.get("note"), falseReports },
+          (o) => `Caso cerrado.${o.rewards ? ` 🥚 Premio enviado a ${o.rewards} persona(s).` : ""}${o.warnings ? ` ⚠️ ${o.warnings} advertencia(s).` : ""}`);
+      });
+      verdictBox = el("div", { class: "box box--verdict" }, el("h3", {}, "⚖️ Veredicto (Moderator Jr / Moderator)"),
+        el("p", { class: "small muted" }, "Lee las opiniones de los Helpers en la trazabilidad. Si es válido, aplica la sanción en el juego y márcala aquí."), vform);
+    } else if (open) {
+      verdictBox = el("div", { class: "notice" }, "El veredicto final lo dan Moderator Jr o Moderator. Tu opinión y tus notas les ayudan a decidir.");
+    } else if (isModJr()) {
+      const why = el("input", { class: "wide", maxlength: "500", placeholder: "Por qué lo reabres (obligatorio)" });
+      verdictBox = el("div", { class: "box" }, el("h3", {}, "🔓 Reabrir"), el("p", { class: "small muted" }, "Los premios enviados no se quitan; las advertencias de este caso se anulan."),
+        el("div", { class: "form-actions" }, why, btn("Reabrir caso", "btn--white", (b) => doAct(b, { action: "reopen", text: why.value }, "Caso reabierto."))));
+    }
+
+    const others = d.others.length ? el("div", { class: "box" }, el("h3", {}, `📁 Otros casos de @${c.target.name}`), el("div", { class: "list" }, ...d.others.map(caseCard))) : null;
+    root.replaceChildren(head, el("div", { class: "case-grid" },
+      el("div", {}, reportsBox, actBox, verdictBox),
+      el("div", {}, connBox, el("div", { class: "box" }, el("h3", {}, "🧭 Trazabilidad"), timeline))), ...(others ? [others] : []));
+    // Mientras esté abierto, el estado de conexión se refresca solo (sin perder lo escrito: va en borrador).
+    if (open) pageTimer = setInterval(async () => {
+      if (current !== "staff-reportes" || Number(routeParams.get("caso")) !== id || document.visibilityState !== "visible") return;
+      try { const x = await api(`/api/mod/case?id=${id}`); if (x.case.presence.online !== c.presence.online || x.events.length !== d.events.length || x.case.status !== c.status) { if (!root.contains(document.activeElement) || document.activeElement === document.body) refresh(); } } catch { /* sigue */ }
+    }, 45_000);
+  }
+
+  async function playerView(root, q) {
+    const d = await api(`/api/mod/player?q=${encodeURIComponent(q)}`);
+    const p = d.player;
+    const warnReason = el("input", { class: "wide", maxlength: "300", placeholder: "Motivo (p. ej. usa el botón de reportes para molestar)" });
+    const warnBox = isModJr() ? el("div", { class: "form-actions" }, warnReason,
+      btn("⚠️ Advertir", "btn--red", (b) => act(b, () => api("/api/mod/warning", { userId: p.id, reason: warnReason.value }), "Advertencia guardada: su credibilidad baja.", () => show(`staff-reportes?jugador=${p.id}`)))) : null;
+    root.replaceChildren(
+      el("div", { class: "box" },
+        el("p", { class: "small" }, el("a", { href: "#staff-reportes" }, "← Todos los casos")),
+        el("h2", {}, `🔎 @${p.name}`, p.displayName && p.displayName !== p.name ? el("span", { class: "muted" }, ` (${p.displayName})`) : null),
+        el("div", { class: "form-actions" }, d.presence.joinUrl ? el("a", { class: "btn btn--mini btn--green", href: d.presence.joinUrl, target: "_blank", rel: "noopener" }, "🎮 Unirme a su servidor") : null,
+          el("a", { class: "btn btn--mini btn--white", href: `https://www.roblox.com/users/${p.id}/profile`, target: "_blank", rel: "noopener" }, "👤 Perfil"), copyBtn(`;follow ${p.name}`, "📋 Copiar ;follow")),
+        el("div", { class: "tiles tiles--4" }, tile(d.presence.online ? "🟢" : "⚫", presenceText(d.presence)), tile(String(d.cases.length), `caso(s) en su contra · ${d.cases.filter((x) => x.status === "valid").length} válidos`),
+          tile(`${d.credibility.score} %`, `credibilidad al reportar (${d.credibility.total} reportes)`, d.credibility.level === "low" ? "warn" : null), tile(String(d.warnings.filter((w) => !w.revokedAt).length), "advertencias vigentes", d.warnings.some((w) => !w.revokedAt) ? "warn" : null))),
+      el("div", { class: "case-grid" },
+        el("div", {},
+          el("div", { class: "box" }, el("h3", {}, "📁 Casos en su contra"), d.cases.length ? el("div", { class: "list" }, ...d.cases.map(caseCard)) : empty("Nadie lo ha reportado.")),
+          el("div", { class: "box" }, el("h3", {}, "🚩 Reportes que hizo"), d.reportsMade.length ? el("ul", { class: "list-plain small" }, ...d.reportsMade.map((r) => el("li", {},
+            el("a", { href: `#staff-reportes?caso=${r.caseId}` }, `#${r.caseId}`), ` @${r.targetName} · ${when(r.createdAt)} · `, r.verdict ? pill(r.verdict === "valid" ? "approved" : r.verdict === "invalid" ? "rejected" : "", { valid: "Válido", invalid: "Falso", inconclusive: "Sin pruebas" }[r.verdict]) : "en revisión", el("br"), el("span", { class: "muted" }, r.reason)))) : empty("No ha reportado a nadie.")),
+          el("div", { class: "box" }, el("h3", {}, "⚠️ Advertencias"), d.warnings.length ? el("ul", { class: "list-plain small" }, ...d.warnings.map((w) => el("li", {},
+            w.revokedAt ? el("s", {}, w.reason) : el("strong", {}, w.reason), ` · ${w.byName} · ${when(w.createdAt)}`, w.revokedAt ? ` · anulada por ${w.revokedBy}` : "",
+            !w.revokedAt && isModJr() ? btn("Anular", "btn--white", (b) => act(b, () => api("/api/mod/warning", { revoke: w.id }), "Advertencia anulada.", () => show(`staff-reportes?jugador=${p.id}`))) : null))) : empty("Sin advertencias."), warnBox)),
+        el("div", {}, el("div", { class: "box" }, el("h3", {}, "🕒 Horario de conexión"), el("p", { class: "small muted" }, `${d.schedule.totalHours} h en los últimos ${d.schedule.days} días (hora de Colombia).`), heatmap(d.schedule)))));
+  }
+
+  // ---------- Historial ----------
+  const H_STATUS = { pending: "En revisión", contacted: "Contactado", approved: "Aprobado", rejected: "Rechazado", removed: "Fuera", open: "Abierto", resolved: "Resuelto", dismissed: "Descartado",
+    active: "Activa", used: "Usada", revoked: "Cancelada", expired: "Vencida", pending_mod: "Por moderador", pending_admin: "Por admin", paid: "Pagado", cancelled: "Cancelado" };
+  const statusPill = (st) => pill(["approved", "paid", "used", "resolved"].includes(st) ? "approved" : ["rejected", "removed", "revoked", "expired", "dismissed", "cancelled"].includes(st) ? "rejected" : ["contacted", "pending_admin"].includes(st) ? "contacted" : "pending", H_STATUS[st] || st);
+  async function historyPage(root) {
+    const { types } = await api("/api/mod/history");
+    const type = el("select", { "aria-label": "Qué ver" }, ...types.map((t) => el("option", { value: t.key, selected: t.key === routeParams.get("tipo") }, t.label)));
+    const status = el("select", { "aria-label": "Estado" }, el("option", { value: "all" }, "Todos los estados"));
+    const q = el("input", { type: "search", placeholder: "Buscar por nombre, texto o #id…", "aria-label": "Buscar" });
+    const list = el("div");
+    const pager = el("div", { class: "form-actions" });
+    let page = 1;
+    const qLabel = (k) => staffProgram?.questions?.find((x) => x.key === k)?.label || k;
+    const detail = (it) => {
+      const rows = [];
+      const add = (k, v) => { if (v != null && v !== "" && !(Array.isArray(v) && !v.length)) rows.push(el("div", { class: "kv" }, el("dt", {}, k), el("dd", {}, v))); };
+      if (it.roblox?.name) add("Roblox", robloxLink(it.roblox.id, it.roblox.name));
+      if (it.answers) for (const [k, v] of Object.entries(it.answers)) add(qLabel(k), String(v));
+      add("Sobre mí", it.about); add("Correo", it.email);
+      if (it.platforms?.length) add("Redes", el("span", {}, ...it.platforms.map((p) => el("span", {}, link(p.url, `${p.type} (${n(p.followers)})`), " "))));
+      if (it.sampleUrl) add("Video de ejemplo", link(it.sampleUrl, it.sampleUrl));
+      if (it.scope) add("Periodo", it.scope === "week" ? `Semana del ${it.period}` : `Mes ${it.period}`);
+      add("Motivo", it.reason);
+      if (it.task) add("Tarea", `${it.task} · ${it.month} · pidió ${it.amount}${it.approved != null ? ` · aprobado ${it.approved}` : ""}`);
+      add("Nota", it.note);
+      if (it.url) add("Enlace", link(it.url, it.url));
+      if (it.file) add("Captura", link(`/api/files/${it.file}`, "Ver captura"));
+      if (it.from) add("Ascenso", `${RANK_NAME[it.from]} → ${RANK_NAME[it.to]} · pidió ${it.requestedBy}`);
+      if (it.platform) add("Video", `${it.platform}${it.title ? ` · ${it.title}` : ""} · ${n(it.views ?? it.autoViews)} vistas`);
+      if (it.robux) add("Bono", `${n(it.robux)} Robux por ${n(it.views)} vistas`);
+      if (it.target) { add("Reportado", el("a", { href: `#staff-reportes?caso=${it.caseId}` }, `@${it.target.name} (caso #${it.caseId})`)); add("Reportó", robloxLink(it.reporter.id, it.reporter.name)); add("Resultado", it.verdict ? { valid: "Válido", invalid: "Falso", inconclusive: "Sin pruebas" }[it.verdict] + (it.rewarded ? " · 🥚 premio" : "") : null); }
+      if (it.rank) add("Rango", RANK_NAME[it.rank]);
+      add("Creada por", it.createdBy);
+      if (it.review?.by) add("Revisó", `${it.review.by} · ${when(it.review.at)}`);
+      add("Respuesta", it.review?.note);
+      return el("dl", { class: "kvs" }, ...rows);
+    };
+    const title = (it) => it.owner?.name || it.target?.name && `@${it.reporter?.name} → @${it.target.name}` || it.roblox?.name || (it.rank && `${RANK_NAME[it.rank]}${it.note ? ` · ${it.note}` : ""}`) || `#${it.id}`;
+    const paint = async () => {
+      list.replaceChildren(el("div", { class: "skeleton" }));
+      const d = await api(`/api/mod/history?type=${type.value}&status=${status.value}&q=${encodeURIComponent(q.value.trim())}&page=${page}`);
+      const keep = status.value;
+      status.replaceChildren(el("option", { value: "all" }, "Todos los estados"), ...d.statuses.map((x) => el("option", { value: x.s, selected: x.s === keep }, `${H_STATUS[x.s] || x.s} (${x.n})`)));
+      list.replaceChildren(...(d.items.length ? [el("p", { class: "small muted" }, `${n(d.total)} en total`), ...d.items.map((it) => el("details", { class: "item hist" },
+        el("summary", {}, el("span", { class: "item__title" }, `#${it.id} · ${title(it)}`), " ", statusPill(it.status), el("span", { class: "small muted" }, ` ${when(it.createdAt)}`)),
+        detail(it)))] : [empty("No hay nada con esos filtros.")]));
+      pager.replaceChildren(...[page > 1 ? btn("← Anteriores", "btn--white", () => { page--; paint(); }) : null, d.pages > 1 ? el("span", { class: "small muted" }, `Página ${d.page} de ${d.pages}`) : null, page < d.pages ? btn("Siguientes →", "btn--white", () => { page++; paint(); }) : null].filter(Boolean));
+    };
+    let t = null;
+    type.addEventListener("change", () => { page = 1; status.value = "all"; paint(); });
+    status.addEventListener("change", () => { page = 1; paint(); });
+    q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { page = 1; paint(); }, 300); });
+    root.replaceChildren(el("div", { class: "box" },
+      el("div", { class: "box-head" }, el("div", {}, el("h2", {}, "🗂️ Historial"), el("p", { class: "muted small" }, "Todo lo que se ha enviado y cómo terminó, no solo lo pendiente. Toca una fila para ver todo el detalle.")),
+        el("div", { class: "form-actions box-head__tools" }, type, status)),
+      el("div", { class: "form-actions" }, q), list, pager));
+    await paint();
+  }
+
+  // ---------- Invitaciones al staff ----------
+  async function staffInvites(body) {
+    const { invites, canModerator } = await api("/api/mod/invites");
+    const rank = el("select", { "aria-label": "Rango" }, el("option", { value: "Helper" }, "Helper"), el("option", { value: "ModeratorJr" }, "Moderator Jr"), canModerator ? el("option", { value: "Moderator" }, "Moderator") : null);
+    const hours = el("select", { "aria-label": "Vence en" }, ...[["24", "1 día"], ["72", "3 días"], ["168", "7 días"], ["336", "14 días"]].map(([v, t]) => el("option", { value: v, selected: v === "72" }, t)));
+    const note = el("input", { class: "wide", maxlength: "120", placeholder: "Para quién es (queda en el registro)" });
+    const result = el("div");
+    const ST = { active: ["pending", "Activa"], used: ["approved", "Usada"], revoked: ["rejected", "Cancelada"], expired: ["rejected", "Vencida"] };
+    const table = el("div");
+    const draw = (rows) => table.replaceChildren(rows.length ? el("div", { class: "tbl-wrap" }, el("table", { class: "tbl tbl--cards" },
+      el("thead", {}, el("tr", {}, ...["Rango", "Para", "Estado", "Quién la usó", "Creada", ""].map((h) => el("th", {}, h)))),
+      el("tbody", {}, ...rows.map((i) => el("tr", {},
+        el("td", { "data-label": "Rango" }, el("span", { class: `pill pill--rank pill--${i.rank}` }, RANK_NAME[i.rank])),
+        el("td", { class: "small", "data-label": "Para" }, i.note || "—"),
+        el("td", { "data-label": "Estado" }, pill(ST[i.status][0], ST[i.status][1]), i.status === "active" ? el("span", { class: "sub" }, `vence ${when(i.expiresAt)}`) : null),
+        el("td", { class: "small", "data-label": "Quién la usó" }, i.usedName || "—", i.usedAt ? el("span", { class: "sub" }, when(i.usedAt)) : null),
+        el("td", { class: "small nowrap", "data-label": "Creada" }, when(i.createdAt), el("span", { class: "sub" }, i.createdBy)),
+        el("td", {}, i.status === "active" ? btn("Cancelar", "btn--red", (b) => act(b, () => api("/api/mod/invites", { revoke: i.id }), "Invitación cancelada.", refresh)) : null)))))) : empty("Todavía no hay invitaciones."));
+    async function refresh() { draw((await api("/api/mod/invites")).invites); }
+    body.replaceChildren(
+      el("ol", { class: "list-plain small" },
+        el("li", {}, "Elige el rango y crea el enlace. Sirve una sola vez y vence solo."),
+        el("li", {}, "Mándalo por mensaje privado. La persona lo abre, entra con Discord (tiene que estar en el servidor) y vincula su Roblox si aún no lo hizo."),
+        el("li", {}, "Toca «Aceptar» y listo: rango en la página, rol en Discord y tag en el juego al conectarse. Si ya era staff de un rango menor, sube a este rango."),
+        el("li", {}, "Moderator: solo el Admin puede invitar a ese rango.")),
+      el("div", { class: "form-actions" }, rank, hours, note, btn("✉️ Crear enlace", "btn--yolk", (b) => act(b, async () => {
+        const r = await api("/api/mod/invites", { rank: rank.value, hours: Number(hours.value), note: note.value.trim() || undefined });
+        const input = el("input", { class: "wide", readonly: true, value: r.url, "aria-label": "Enlace de invitación" });
+        input.addEventListener("focus", () => input.select());
+        result.replaceChildren(el("div", { class: "notice notice--ok" }, el("p", {}, el("strong", {}, `Invitación de ${RANK_NAME[r.rank]} lista`), ` · vence ${when(r.expiresAt)} · un solo uso.`),
+          el("div", { class: "form-actions" }, input, copyBtn(r.url, "Copiar")), el("p", { class: "small muted" }, "Solo se muestra ahora. Si la pierdes, cancélala y crea otra.")));
+        return r;
+      }, null, refresh))),
+      result, el("h3", {}, "Invitaciones"), table);
+    draw(invites);
+  }
+
+  // Aceptar una invitación (después del login).
+  const pendingInvite = () => { try { return localStorage.getItem("se-invite"); } catch { return null; } };
+  const dropInvite = () => { try { localStorage.removeItem("se-invite"); } catch { /* nada */ } };
+  async function showInvite() {
+    const token = pendingInvite();
+    const section = $("view");
+    $("page-title").textContent = "Invitación al staff";
+    section.replaceChildren(el("div", { class: "skeleton" }));
+    let d;
+    try { d = await api(`/api/staff/invite?t=${encodeURIComponent(token)}`); }
+    catch (e) { dropInvite(); flash(errText(e), "bad"); return show((location.hash || "#inicio").slice(1)); }
+    const later = btn("Ahora no", "btn--white", () => { dropInvite(); show("inicio"); });
+    section.replaceChildren(el("div", { class: "box invite-card" },
+      el("p", { class: "invite-card__egg", "aria-hidden": "true" }, "🛡️"),
+      el("h2", {}, `¡Te invitaron a ser ${d.rankName} de Sky Eggs!`),
+      el("p", {}, `Invitación de ${d.createdBy} · vence ${when(d.expiresAt)}`),
+      d.alreadyHigher ? el("div", { class: "notice" }, `Ya eres ${RANK_NAME[d.current]}: esta invitación no cambia nada.`) : el("p", { class: "muted" }, `Tu cuenta de Roblox @${me.user.roblox?.name} recibirá el rango en el juego la próxima vez que entres, y tu Discord el rol de ${d.rankName}.`),
+      el("div", { class: "form-actions" }, d.alreadyHigher ? null : btn("✅ Aceptar", "btn--green", (b) => act(b, () => api("/api/staff/invite/accept", { token }), (o) => `¡Bienvenido al staff como ${RANK_NAME[o.rank]}!${o.discord === "pending_join" ? " Tu rol de Discord se pondrá cuando estés en el servidor." : ""}`,
+        async () => { dropInvite(); me = await api("/api/me"); renderNav(); loadQueue().catch(() => {}); show("inicio"); maybeWelcome(); })), later)));
+  }
 
   // Buscador de cuenta: solo jugadores que ya entraron a Sky Eggs (como el del huevo de la página).
   const GAME_URL = "https://www.roblox.com/es/games/77372347150746/Huevos-del-cielo";
@@ -1109,11 +1566,14 @@
       return s.replaceChildren(box);
     }
     if (a?.status === "rejected") box.append(el("div", { class: "notice notice--bad" }, `Tu última solicitud fue rechazada${a.review_note ? `: ${a.review_note}` : "."} Puedes volver a aplicar 14 días después.`));
-    let account = null;
+    // Por defecto, la cuenta de Roblox ya vinculada al panel (antes había que buscarla otra vez).
+    const linked = me.user.roblox;
+    let account = linked ? { userId: linked.userId, name: linked.name, displayName: linked.displayName || linked.name } : null;
     const accountBox = el("div");
     const paintAccount = () => accountBox.replaceChildren(account
-      ? el("div", { class: "form" }, el("label", {}, "Tu cuenta de Roblox"), accountChip(account, () => { account = null; paintAccount(); }))
-      : accountPicker((p) => { account = p; paintAccount(); }));
+      ? el("div", { class: "form" }, el("label", {}, "Tu cuenta de Roblox"), accountChip(account, linked ? null : () => { account = null; paintAccount(); }), linked ? el("p", { class: "hint" }, "Es la cuenta vinculada a tu panel.") : null)
+      : accountPicker((p) => { account = p; paintAccount(); form?._draftSave?.(); }));
+    let form = null;
     paintAccount();
     const fields = staffProgram.questions.map((q) => {
       const name = `q_${q.key}`;
@@ -1125,7 +1585,7 @@
         ? el("textarea", { name, required: q.required, maxlength: "1200", rows: "3" })
         : el("input", { name, required: q.required, maxlength: "200" }));
     });
-    const form = el("form", { class: "form form--staff" },
+    form = el("form", { class: "form form--staff" },
       el("div", { class: "notice" }, "Tu usuario de Discord es con el que entraste. Elige abajo tu cuenta de Roblox: así quedan vinculadas las dos."),
       accountBox, ...fields,
       el("label", { class: "check" }, el("input", { name: "age13", type: "checkbox", required: true }), "Tengo 13 años o más y acepto las normas del staff"),
@@ -1138,6 +1598,7 @@
       act(e.submitter, () => api("/api/staff/apply", { robloxUserId: account.userId, answers, age13: f.get("age13") === "on" }),
         "¡Solicitud enviada! Un Moderator la revisará y te escribirá por Discord.", () => show("staff-aplicar"));
     });
+    keepDraft(form, "staff-aplicar", { get: () => account, set: (v) => { if (!linked && v?.userId) { account = v; paintAccount(); } } });
     box.append(form);
     s.replaceChildren(box);
   }
@@ -1262,29 +1723,6 @@
         el("h3", {}, "Tareas del mes"), el("ul", { class: "list-plain" }, ...p.tasks.filter((t) => (t.min[r.key] || 0) > 0 || (t.goal[r.key] || 0) > 0).map((t) => el("li", {},
           el("strong", {}, t.name), `: ${t.min[r.key] ? `▲ obligatoria ${t.min[r.key]}` : "solo opcional"}${t.goal[r.key] ? ` · ★ meta ${t.goal[r.key]}` : ""} ${t.unit} — ${t.desc}`))),
         p.weekly ? el("p", { class: "small" }, `Cuota semanal: ${String(p.weekly[r.key].hours).replace(".", ",")} h (juego activo + Discord), con al menos ${String(p.weekly[r.key].minGameHours).replace(".", ",")} h en el juego.`) : null)));
-  }
-
-  async function staffReports(body) {
-    const sel = el("select", {}, ...[["open", "Abiertos"], ["resolved", "Resueltos"], ["dismissed", "Descartados"], ["all", "Todos"]].map(([v, l]) => el("option", { value: v }, l)));
-    const list = el("div");
-    const paint = async () => {
-      const { reports } = await api(`/api/mod/reports?status=${sel.value}`);
-      list.replaceChildren(reports.length ? el("div", { class: "list" }, ...reports.map((r) => {
-        const note = noteInput("Qué hiciste (obligatorio)");
-        return el("article", { class: "item" },
-          el("div", { class: "item__head" }, el("span", { class: "item__title" }, `📣 ${r.target_name}`), pill(r.status === "open" ? "pending" : r.status === "resolved" ? "approved" : "rejected", { open: "Abierto", resolved: "Resuelto", dismissed: "Descartado" }[r.status])),
-          el("p", { class: "item__meta" }, "Reportado: ", link(`https://www.roblox.com/users/${r.target_id}/profile`, `@${r.target_name}`), ` · por @${r.reporter_name} · ${when(r.created_at)}${r.online ? " · estaba en el servidor" : ""}${r.previous ? ` · ⚠️ ${r.previous} reporte(s) antes` : ""}`),
-          el("p", {}, r.reason),
-          r.note ? el("p", { class: "item__meta" }, `${r.resolved_by}: ${r.note}`) : null,
-          r.status === "open" ? el("div", { class: "item__actions" }, note,
-            btn("Resuelto", "btn--green", (b) => act(b, () => api("/api/mod/report", { id: r.id, action: "resolve", note: note.value }), "Reporte resuelto.", paint)),
-            btn("Descartar", "btn--white", (b) => act(b, () => api("/api/mod/report", { id: r.id, action: "dismiss", note: note.value }), "Reporte descartado.", paint))) : null);
-      })) : empty("No hay reportes en esta lista."));
-      loadQueue().catch(() => {});
-    };
-    sel.addEventListener("change", paint);
-    body.replaceChildren(el("div", { class: "form-actions" }, el("label", {}, "Mostrar ", sel)), list);
-    await paint();
   }
 
   async function staffReview(body) {
@@ -2289,6 +2727,12 @@
   async function start() {
     const params = new URLSearchParams(location.search);
     const loginErr = params.get("error");
+    // Invitación al staff (?invitacion=…): se guarda para después del login de Discord.
+    if (params.get("invitacion")) {
+      try { localStorage.setItem("se-invite", params.get("invitacion")); } catch { /* sin almacenamiento */ }
+      params.delete("invitacion");
+      history.replaceState(null, "", location.pathname + (params.toString() ? `?${params}` : "") + location.hash);
+    }
     if (loginErr || params.get("relink")) { history.replaceState(null, "", location.pathname + location.hash); }
     try {
       [me, program] = await Promise.all([api("/api/me"), program ? Promise.resolve(program) : api("/api/creators/program")]);
@@ -2304,6 +2748,7 @@
       document.body.classList.remove("is-app"); $("nav").replaceChildren(); $("page-title").textContent = "Panel";
       $("login-btn").href = `/api/auth/discord/login?next=${encodeURIComponent("/creadores/panel/" + (location.hash || ""))}`;
       if (!me.discord) flash(LOGIN_ERRORS.discord_off, "bad");
+      else if (pendingInvite()) flash("✉️ Tienes una invitación al staff de Sky Eggs. Entra con Discord para aceptarla.", "ok");
       return;
     }
     // Requisitos (obligatorios): estar en el servidor de Discord y tener la cuenta de Roblox vinculada.
@@ -2326,7 +2771,8 @@
     ].filter(Boolean));
     if (!staffProgram) staffProgram = await api("/api/staff/program").catch(() => null);
     renderNav();
-    if (isModJr()) loadQueue().catch(() => {});
+    if (isHelper()) loadQueue().catch(() => {});
+    if (pendingInvite()) return showInvite();
     show((location.hash || "#inicio").slice(1));
     maybeWelcome();
   }

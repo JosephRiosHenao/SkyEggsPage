@@ -20,7 +20,8 @@ export const ANNOUNCE_EVENTS = {
   staff_excuse: { name: "Excusa del staff (menciona al rango superior)", on: true, mention: ["auto"] },
   staff_promotion: { name: "Pedido de ascenso (menciona a quien aprueba)", on: true, mention: ["auto"] },
   staff_rank: { name: "Bienvenidas y ascensos del staff", on: true, mention: [] },
-  game_report: { name: "Reporte desde el juego (;Report)", on: true, mention: ["ModeratorJr", "Moderator"] },
+  game_report: { name: "Nuevo caso de reporte (botón 🚩 o ;Report)", on: true, mention: ["Helper", "ModeratorJr", "Moderator"] },
+  report_online: { name: "Caso sin respuesta y el reportado está conectado (cada 30 min)", on: true, mention: ["Helper", "ModeratorJr", "Moderator"] },
   link_deadline: { name: "Recordatorio de vincular cuentas (3 y 1 día antes)", on: true, mention: ["Helper", "ModeratorJr", "Moderator"] },
 };
 
