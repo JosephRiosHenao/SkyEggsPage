@@ -26,6 +26,7 @@ import { postReview, resolveReview, handleReviewButton, sweepReviews } from "./r
 import { announceVideo, refreshVideoMessage, handleVideoButton, resendVideo } from "./videos.js";
 import { receiveEggAlert, updateEggAlert, handleEggButton, expireOldAlerts, refreshEggMessage, resendEggAlert } from "./eggAlerts.js";
 import { receivePortalNotice, closePortalMessage } from "./eventPortal.js";
+import { receiveGameVersion, receiveWebRelease, listChangelog, handleChangelogButton, editChangelog, resendChangelog, postChangelog } from "./changelog.js";
 import { saveCatalog, catalog, assetImage, syncAssets, assetStatus } from "./assets.js";
 import * as R from "./reports.js";
 import { createInvite, listInvites, revokeInvite, peekInvite, acceptInvite, canInvite } from "./invites.js";
@@ -587,6 +588,33 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     "POST /api/game/egg-alert/update": async (req) => { requireGame(req); return updateEggAlert(db, cfg, await readJson(req, 2048), fetchImpl); },
     // Portal del evento de Krampus (se abre pronto / abierto / cierra pronto) al canal de huevos.
     "POST /api/game/event-portal": async (req) => { requireGame(req); return receivePortalNotice(db, cfg, await readJson(req, 4096), fetchImpl, log); },
+    // Changelog: versión nueva de un place (ChangelogReporter del juego) y PR fusionados de la web (deploy.yml).
+    "POST /api/game/version": async (req) => { requireGame(req); return receiveGameVersion(db, cfg, await readJson(req, 32_000), fetchImpl, log); },
+    "POST /api/game/web-release": async (req) => { requireGame(req); return receiveWebRelease(db, cfg, await readJson(req, 400_000), fetchImpl, log); },
+    "GET /api/changelog": async (req, url) => {
+      if (!limits.publicList.take(ipOf(req))) throw new HttpError(429, "slow_down");
+      const p = url.searchParams;
+      return listChangelog(db, { track: p.get("track") || "all", before: Number(p.get("before")) || 0, limit: Number(p.get("limit")) || 20 });
+    },
+    // Panel (Admin): lista con ocultas, completar notas, ocultar, anunciar o reenviar a Discord.
+    "GET /api/mod/changelog": async (req, url) => {
+      requireAdmin(req);
+      return { ...listChangelog(db, { before: Number(url.searchParams.get("before")) || 0, limit: 30, includeHidden: true }), channel: cfg.discord.changelogChannel, bot: botEnabled(cfg) };
+    },
+    "POST /api/mod/changelog/edit": async (req) => {
+      checkOrigin(req); const a = requireAdmin(req);
+      const b = await readJson(req, 32_000);
+      const out = await editChangelog(db, cfg, b, fetchImpl, log);
+      if (out.ok) C.audit(db, a, "changelog.edit", null, { id: Number(b.id), hidden: b.hidden ?? null, announce: b.announce === true });
+      return out;
+    },
+    "POST /api/mod/changelog/resend": async (req) => {
+      checkOrigin(req); const a = requireAdmin(req);
+      const b = await readJson(req, 256);
+      const out = b.resend === true ? await resendChangelog(db, cfg, b.id, fetchImpl, log) : await postChangelog(db, cfg, b.id, fetchImpl, log);
+      C.audit(db, a, "changelog.resend", null, { id: Number(b.id), ok: out.sent, motivo: out.reason || null });
+      return out;
+    },
     "POST /api/game/catalog": async (req) => {
       requireGame(req);
       const b = await readJson(req, 400_000);
@@ -668,6 +696,7 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
       let out;
       try {
         out = id.startsWith("rv:") ? await handleReviewButton(db, cfg, it, { act: (kind, a, b) => reviewActions[kind](a, b), fetchImpl })
+          : id.startsWith("cl:") ? await handleChangelogButton(db, cfg, it)
           : it.type === 5 ? { type: REPLY.MESSAGE, data: { content: "🥚", flags: EPHEMERAL } }
           : id.startsWith("v") ? await handleVideoButton(db, cfg, it, fetchImpl) : await handleEggButton(db, cfg, it, fetchImpl);
       } catch (e) {

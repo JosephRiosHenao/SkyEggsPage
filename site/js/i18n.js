@@ -35,7 +35,7 @@
 
   const EN = {
     // Navegación común (nav.js)
-    "nav.home": "Home", "nav.how": "How to play", "nav.egg": "Open an egg", "nav.mythic": "Mythic eggs", "nav.creators": "Creators", "nav.staff": "Staff",
+    "nav.home": "Home", "nav.how": "How to play", "nav.egg": "Open an egg", "nav.mythic": "Mythic eggs", "nav.creators": "Creators", "nav.staff": "Staff", "nav.changelog": "Changelog",
     "nav.discord": "Discord", "nav.panel": "My panel", "nav.play": "Play", "nav.menu": "Menu", "nav.close": "Close menu", "nav.sections": "On this page",
     "nav.site": "Sky Eggs", "nav.lang": "Idioma / Language", "nav.skip": "Skip to content",
     // Portada
@@ -79,7 +79,7 @@
     "dc.title": "Join the community",
     "dc.p": "On our Discord you hear about updates first, find codes, trade and play with other players.",
     "dc.btn": "Join the Discord", "dc.alt": "Sky Eggs Discord banner with pets and the Discord logo",
-    "ft.title": "Ready for takeoff?", "ft.play": "Play free on Roblox",
+    "ft.title": "Ready for takeoff?", "ft.play": "Play free on Roblox", "ft.changelog": "Updates and versions",
     "ft.legal": "Sky Eggs is a game made on Roblox. This page is not affiliated with Roblox Corporation. Roblox is a registered trademark of Roblox Corporation.",
     // Rarezas (tabla de probabilidades)
     "tier.common": "Common", "tier.uncommon": "Uncommon", "tier.rare": "Rare", "tier.epic": "Epic", "tier.legendary": "Legendary", "tier.mythic": "Mythic", "tier.ancestral": "Ancestral",

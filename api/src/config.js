@@ -69,6 +69,8 @@ export const config = {
     eventPortalPing: process.env.EVENT_PORTAL_PING !== "false",
     // Idioma del mensaje público (los botones "En mi idioma" responden en el de cada persona).
     eggLang: process.env.DISCORD_EGG_LANG || "es",
+    // Changelog del juego y de la página (changelog.js): anuncio en inglés con botones 🇪🇸 / 🇺🇸.
+    changelogChannel: process.env.DISCORD_CHANGELOG_CHANNEL || "1560770243155202080",
     staffRoles: {
       Helper: process.env.DISCORD_ROLE_HELPER || "1563735797444771961",
       ModeratorJr: process.env.DISCORD_ROLE_MODERATORJR || "1563736116300087337",

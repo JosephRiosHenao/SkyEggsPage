@@ -530,6 +530,22 @@ export function openDb(path) {
       status TEXT NOT NULL DEFAULT 'active',   -- active | used | revoked | expired
       used_by TEXT, used_name TEXT, used_at INTEGER, revoked_by TEXT, revoked_at INTEGER
     );
+    -- Changelog del juego y de la página (changelog.js). notes_id: Id de ChangelogNotes (juego) o pr:<n> (web).
+    CREATE TABLE IF NOT EXISTS changelog (
+      id INTEGER PRIMARY KEY,
+      track TEXT NOT NULL,                     -- game | web
+      version TEXT NOT NULL,                   -- versión de publicación (semver)
+      notes_id TEXT,
+      servers TEXT NOT NULL DEFAULT '[]',      -- [{ key, en, es, version }] versión del servidor de cada place
+      data TEXT NOT NULL,                      -- notas bilingües { title, summary, reason, sections }
+      generic INTEGER NOT NULL DEFAULT 0,      -- 1 = publicado sin notas (falta completarlo)
+      hidden INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      discord_msg TEXT, discord_error TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS changelog_notes ON changelog(track, notes_id);
+    -- Última versión vista de cada place (la primera solo es la base: no se anuncia).
+    CREATE TABLE IF NOT EXISTS changelog_places (place_id TEXT PRIMARY KEY, version INTEGER NOT NULL, updated_at INTEGER NOT NULL);
   `);
   return db;
 }

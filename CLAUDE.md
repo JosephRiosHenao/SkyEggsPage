@@ -87,3 +87,9 @@ cd site && python3 -m http.server 8080   # los __SITE_URL__ quedan sin reemplaza
 - **Invitaciones al staff** (`api/src/invites.js`): enlace `/creadores/panel/?invitacion=…` de un solo uso; el panel guarda el token en `localStorage` (`se-invite`) para después del login.
 - **Borradores**: todo `<form>` del panel guarda lo escrito en `localStorage` (`se-draft:<página>#<n>` o `data-draft-key`) y se borra al enviar bien (`act`). Para formularios nuevos no hay que hacer nada; para estado propio usar `keepDraft(form, clave, { get, set })`. Páginas `admin-*` no guardan borrador.
 - **Límites de formularios**: usar `formGate(limiter, clave)` y llamar a la función que devuelve solo cuando el envío salió bien. El 429 trae `retryAfter`.
+
+## Changelog (2026-12-11)
+
+- `site/changelog/` (página pública, `GET /api/changelog`) + `api/src/changelog.js`. Fuentes: el juego (`POST /api/game/version`, script `ChangelogReporter` + `ChangelogNotes` en cada place) y los PR fusionados (paso de `deploy.yml` → `docker exec -i skyeggs-api node src/changelog-post.js`). Anuncio en Discord en `DISCORD_CHANGELOG_CHANNEL` (inglés, botones `cl:es|en:<id>` responden en privado). Admin: `/api/mod/changelog`, `/edit`, `/resend`.
+- **Todo PR lleva el bloque `<!-- changelog {...} -->`** de `.github/pull_request_template.md` (en/es, para jugadores; `bump` major|minor|patch). Sin bloque se usan el título y las viñetas.
+- Detalle y reglas: `docs/comunidad/changelog.md` del proyecto.
