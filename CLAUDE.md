@@ -92,4 +92,5 @@ cd site && python3 -m http.server 8080   # los __SITE_URL__ quedan sin reemplaza
 
 - `site/changelog/` (página pública, `GET /api/changelog`) + `api/src/changelog.js`. Fuentes: el juego (`POST /api/game/version`, script `ChangelogReporter` + `ChangelogNotes` en cada place) y los PR fusionados (paso de `deploy.yml` → `docker exec -i skyeggs-api node src/changelog-post.js`). Anuncio en Discord en `DISCORD_CHANGELOG_CHANNEL` (inglés, botones `cl:es|en:<id>` responden en privado). Admin: `/api/mod/changelog`, `/edit`, `/resend`.
 - **Todo PR lleva el bloque `<!-- changelog {...} -->`** de `.github/pull_request_template.md` (en/es, para jugadores; `bump` major|minor|patch). Sin bloque se usan el título y las viñetas.
+- Historial previo en `api/src/changelog-history.json` (se importa al arrancar, una vez por id) y cola de Discord de a un mensaje (`drainChangelogQueue`).
 - Detalle y reglas: `docs/comunidad/changelog.md` del proyecto.

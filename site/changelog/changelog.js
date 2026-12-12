@@ -73,8 +73,7 @@
     loading = true;
     more.disabled = true;
     try {
-      const before = entries.length ? entries[entries.length - 1].id : 0;
-      const r = await fetch(`/api/changelog?limit=20${before ? `&before=${before}` : ""}`, { headers: { accept: "application/json" } });
+      const r = await fetch(`/api/changelog?limit=20&offset=${entries.length}`, { headers: { accept: "application/json" } });
       if (!r.ok) throw new Error(`http_${r.status}`);
       const j = await r.json();
       entries = entries.concat(j.entries || []);

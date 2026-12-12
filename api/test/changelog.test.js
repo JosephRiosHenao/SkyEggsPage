@@ -127,3 +127,41 @@ test("botones de idioma: respuesta privada en español o inglés", async () => {
   const msg = buildChangelogMessage(cfg(), { id: 9, track: "game", version: "2.0.0", servers: [], createdAt: Date.now(), notes: { title: { en: "t", es: "t" }, sections: [{ key: "new", items: many.New }] } }, "en");
   assert.ok(msg.embed.fields.every((f) => f.value.length <= 1024));
 });
+
+test("historial: se importa una vez, ordena por fecha, siembra los places y Discord lo publica en orden", async () => {
+  const { importHistory, drainChangelogQueue } = await import("../src/changelog.js");
+  const { readFileSync } = await import("node:fs");
+  const db = freshDb(), d = fakeDiscord();
+  const data = JSON.parse(readFileSync(new URL("../src/changelog-history.json", import.meta.url), "utf8"));
+  const total = data.game.length + data.web.length;
+  assert.equal(importHistory(db, data).inserted, total);
+  assert.equal(importHistory(db, data).inserted, 0);
+  // Todas las entradas válidas, bilingües y con versión única por pista.
+  const all = listChangelog(db, { limit: 50 }).entries.concat(listChangelog(db, { limit: 50, offset: 50 }).entries);
+  assert.equal(all.length, total);
+  for (const e of all) {
+    assert.ok(e.notes.title.en && e.notes.title.es, e.notesId);
+    for (const s of e.notes.sections) for (const it of s.items) assert.ok(it.en && it.es, e.notesId);
+  }
+  for (const t of ["game", "web"]) {
+    const v = all.filter((e) => e.track === t).map((e) => e.version);
+    assert.equal(new Set(v).size, v.length, t);
+  }
+  // Más nueva primero por fecha, aunque el id sea menor.
+  assert.ok(all.every((e, i) => i === 0 || all[i - 1].createdAt >= e.createdAt));
+  // Places sembrados: la próxima versión del principal ya es una entrada (no la base).
+  const r = await receiveGameVersion(db, cfg(), { placeId: 77372347150746, placeVersion: 3260, notes: NOTES }, d.fetchImpl, silent);
+  assert.equal(r.generic, false);
+  assert.equal(r.discord, false); // en cola detrás del historial
+  // La cola sale del más viejo al más nuevo y la entrada nueva va al final.
+  const order = [];
+  for (let i = 0; i < total + 3; i++) { const o = await drainChangelogQueue(db, cfg(), d.fetchImpl, silent); if (o.id) order.push(o.id); }
+  assert.equal(order.length, total + 1);
+  assert.equal(order[order.length - 1], r.id);
+  const dates = order.map((id) => getEntry(db, id).createdAt);
+  assert.ok(dates.every((t, i) => i === 0 || dates[i - 1] <= t));
+  // El primer despliegue web ya no repite los PR del historial.
+  const w = await receiveWebRelease(db, cfg(), { sha: "s28", prs: [{ number: 27, title: "x", body: "", merged_at: "2026-12-11T18:00:00Z" }, { number: 28, title: "Changelog", body: "", merged_at: "2026-12-12T18:00:00Z", head_ref: "feat/changelog" }] }, d.fetchImpl, silent);
+  assert.deepEqual(w.created.map((c) => c.pr), [28]);
+  assert.equal(getEntry(db, w.created[0].id).version, "1.7.0");
+});

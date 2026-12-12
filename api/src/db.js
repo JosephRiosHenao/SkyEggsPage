@@ -547,6 +547,8 @@ export function openDb(path) {
     -- Última versión vista de cada place (la primera solo es la base: no se anuncia).
     CREATE TABLE IF NOT EXISTS changelog_places (place_id TEXT PRIMARY KEY, version INTEGER NOT NULL, updated_at INTEGER NOT NULL);
   `);
+  // 1 = en la cola de Discord (historial importado o entrada llegada mientras había cola).
+  if (!cols("changelog").includes("pending_post")) db.exec("ALTER TABLE changelog ADD COLUMN pending_post INTEGER NOT NULL DEFAULT 0");
   return db;
 }
 

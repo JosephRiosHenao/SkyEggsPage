@@ -26,7 +26,7 @@ import { postReview, resolveReview, handleReviewButton, sweepReviews } from "./r
 import { announceVideo, refreshVideoMessage, handleVideoButton, resendVideo } from "./videos.js";
 import { receiveEggAlert, updateEggAlert, handleEggButton, expireOldAlerts, refreshEggMessage, resendEggAlert } from "./eggAlerts.js";
 import { receivePortalNotice, closePortalMessage } from "./eventPortal.js";
-import { receiveGameVersion, receiveWebRelease, listChangelog, handleChangelogButton, editChangelog, resendChangelog, postChangelog } from "./changelog.js";
+import { receiveGameVersion, receiveWebRelease, listChangelog, handleChangelogButton, editChangelog, resendChangelog, postChangelog, importHistory, drainChangelogQueue, queueLength } from "./changelog.js";
 import { saveCatalog, catalog, assetImage, syncAssets, assetStatus } from "./assets.js";
 import * as R from "./reports.js";
 import { createInvite, listInvites, revokeInvite, peekInvite, acceptInvite, canInvite } from "./invites.js";
@@ -188,6 +188,17 @@ export function startLifecycle({ db, cfg, fetchImpl = fetch, log = console }) {
     reportSweep = true;
     try { await R.sweepReportAlerts(db, cfg, fetchImpl); } catch (e) { log.error("[reportes]", e); } finally { reportSweep = false; }
   }, 60_000);
+  // Changelog: historial de changelog-history.json (una vez por entrada) y cola de Discord, de a un mensaje.
+  try {
+    const out = importHistory(db, JSON.parse(readFileSync(new URL("./changelog-history.json", import.meta.url), "utf8")));
+    if (out.inserted) log.info(`[changelog] historial: ${out.inserted} entrada(s) nueva(s) en cola`);
+  } catch (e) { log.warn(`[changelog] historial: ${e.message}`); }
+  let draining = false;
+  const changelogTimer = setInterval(async () => {
+    if (draining) return;
+    draining = true;
+    try { await drainChangelogQueue(db, cfg, fetchImpl, log); } catch (e) { log.error("[changelog] cola", e); } finally { draining = false; }
+  }, 8_000);
   const pollTimer = setInterval(async () => {
     if (polling || !botEnabled(cfg)) return;
     polling = true;
@@ -233,7 +244,7 @@ export function startLifecycle({ db, cfg, fetchImpl = fetch, log = console }) {
   };
   const timer = setInterval(tick, 15 * 60_000);
   setTimeout(tick, 20_000);
-  return () => { clearInterval(timer); clearInterval(pollTimer); clearInterval(sweepTimer); clearInterval(eggTimer); clearInterval(reportTimer); };
+  return () => { clearInterval(timer); clearInterval(pollTimer); clearInterval(sweepTimer); clearInterval(eggTimer); clearInterval(reportTimer); clearInterval(changelogTimer); };
 }
 
 export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (c, u) => probeViews(c, u, fetchImpl) }) {
@@ -594,12 +605,12 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     "GET /api/changelog": async (req, url) => {
       if (!limits.publicList.take(ipOf(req))) throw new HttpError(429, "slow_down");
       const p = url.searchParams;
-      return listChangelog(db, { track: p.get("track") || "all", before: Number(p.get("before")) || 0, limit: Number(p.get("limit")) || 20 });
+      return listChangelog(db, { track: p.get("track") || "all", offset: Number(p.get("offset")) || 0, limit: Number(p.get("limit")) || 20 });
     },
     // Panel (Admin): lista con ocultas, completar notas, ocultar, anunciar o reenviar a Discord.
     "GET /api/mod/changelog": async (req, url) => {
       requireAdmin(req);
-      return { ...listChangelog(db, { before: Number(url.searchParams.get("before")) || 0, limit: 30, includeHidden: true }), channel: cfg.discord.changelogChannel, bot: botEnabled(cfg) };
+      return { ...listChangelog(db, { offset: Number(url.searchParams.get("offset")) || 0, limit: 30, includeHidden: true }), queue: queueLength(db), channel: cfg.discord.changelogChannel, bot: botEnabled(cfg) };
     },
     "POST /api/mod/changelog/edit": async (req) => {
       checkOrigin(req); const a = requireAdmin(req);

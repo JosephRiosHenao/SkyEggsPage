@@ -113,14 +113,15 @@ function rowToEntry(r) {
 export const getEntry = (db, id) => rowToEntry(db.prepare("SELECT * FROM changelog WHERE id = ?").get(Number(id)));
 export const anchorOf = (e) => `${e.track}-${e.version}`;
 
-// Lista pública (más nueva primero). before = id para paginar.
-export function listChangelog(db, { track = "all", before = 0, limit = 20, includeHidden = false } = {}) {
+// Lista pública, más nueva primero por fecha de publicación (el historial importado tiene fechas
+// anteriores a su id). offset para paginar.
+export function listChangelog(db, { track = "all", offset = 0, limit = 20, includeHidden = false } = {}) {
   const where = [], args = [];
   if (track === "game" || track === "web") { where.push("track = ?"); args.push(track); }
-  if (Number(before) > 0) { where.push("id < ?"); args.push(Number(before)); }
   if (!includeHidden) where.push("hidden = 0");
   const n = Math.max(1, Math.min(50, Number(limit) || 20));
-  const rows = db.prepare(`SELECT * FROM changelog ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT ?`).all(...args, n + 1);
+  const skip = Math.max(0, Math.min(10_000, Number(offset) || 0));
+  const rows = db.prepare(`SELECT * FROM changelog ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).all(...args, n + 1, skip);
   const entries = rows.slice(0, n).map(rowToEntry).map((e) => {
     if (includeHidden) return e;
     const { discordMessage, discordError, ...pub } = e;
@@ -216,6 +217,54 @@ export async function postChangelog(db, cfg, id, fetchImpl = fetch, log = consol
   return { sent: true, messageId: r.body?.id || null };
 }
 
+// Cola de Discord: el historial importado y lo que llegue mientras haya cola se publican de a uno, del más
+// viejo al más nuevo (drainChangelogQueue cada pocos segundos), para que el canal quede en orden.
+export function queueLength(db) { return db.prepare("SELECT COUNT(*) AS n FROM changelog WHERE pending_post = 1 AND hidden = 0").get().n; }
+export async function announceEntry(db, cfg, id, fetchImpl = fetch, log = console) {
+  if (queueLength(db)) {
+    db.prepare("UPDATE changelog SET pending_post = 1 WHERE id = ?").run(id);
+    return { sent: false, reason: "queued" };
+  }
+  return postChangelog(db, cfg, id, fetchImpl, log);
+}
+export async function drainChangelogQueue(db, cfg, fetchImpl = fetch, log = console) {
+  if (!botEnabled(cfg)) return { sent: false, reason: "no_bot" };
+  const next = db.prepare("SELECT id FROM changelog WHERE pending_post = 1 AND hidden = 0 ORDER BY created_at ASC, id ASC LIMIT 1").get();
+  if (!next) return { sent: false, reason: "empty" };
+  const out = await postChangelog(db, cfg, next.id, fetchImpl, log);
+  // Un error que no se arregla solo (sin permisos, canal borrado) no bloquea la cola para siempre.
+  if (out.sent || /^http_(400|403|404)$/.test(out.reason || "")) db.prepare("UPDATE changelog SET pending_post = 0 WHERE id = ?").run(next.id);
+  return { ...out, id: next.id };
+}
+
+// Historial anterior al changelog (changelog-history.json): entradas con su fecha y versiones de servidor
+// (las estimadas llevan ≈). Se importa una vez por id al arrancar la API y queda en la cola de Discord.
+// places: última versión conocida de cada place, para que la próxima publicación ya se anuncie.
+export function importHistory(db, data, now = Date.now()) {
+  let inserted = 0;
+  const label = (key) => PLACES[key] || { en: "skyeggs.pro", es: "skyeggs.pro" };
+  for (const track of ["game", "web"]) {
+    for (const h of data?.[track] || []) {
+      const notes = normalizeNotes(h);
+      if (!notes?.id || !notes.version) continue;
+      if (db.prepare("SELECT 1 FROM changelog WHERE track = ? AND notes_id = ?").get(track, notes.id)) continue;
+      const servers = (h.servers || []).map((s) => ({ key: String(s.key), ...label(String(s.key)), version: clean(String(s.version), 40) }));
+      const id = insertEntry(db, { track, version: notes.version, notesId: notes.id, servers, notes: stripMeta(notes), generic: false, now: Date.parse(h.date) || now });
+      db.prepare("UPDATE changelog SET pending_post = 1 WHERE id = ?").run(id);
+      inserted++;
+    }
+  }
+  for (const [placeId, version] of Object.entries(data?.places || {})) {
+    if (!PLACES[placeId] || !(Number(version) > 0)) continue;
+    db.prepare(`INSERT INTO changelog_places (place_id, version, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(place_id) DO UPDATE SET version = MAX(version, excluded.version), updated_at = excluded.updated_at`).run(placeId, Number(version), now);
+  }
+  // El historial web ya cubre los PR anteriores: el primer despliegue solo anuncia los más nuevos que él.
+  const lastWeb = Math.max(0, ...(data?.web || []).map((h) => Date.parse(h.date) || 0));
+  if (lastWeb) db.prepare("INSERT OR IGNORE INTO settings (key, value, updated_by, updated_at) VALUES ('changelog_web_since', ?, 'sistema', ?)").run(String(lastWeb + 1), now);
+  return { inserted };
+}
+
 // Borra el anuncio anterior y publica de nuevo con el formato actual.
 export async function resendChangelog(db, cfg, id, fetchImpl = fetch, log = console) {
   const e = getEntry(db, id);
@@ -270,7 +319,7 @@ export async function receiveGameVersion(db, cfg, b, fetchImpl = fetch, log = co
     notesId: generic ? null : notes.id, servers: [server], notes: generic ? GENERIC : stripMeta(notes), generic, now,
   });
   log.info(`[changelog] juego: entrada ${id} (place ${placeId} v${version}${generic ? ", sin notas" : ""})`);
-  const out = generic ? { sent: false, reason: "generic" } : await postChangelog(db, cfg, id, fetchImpl, log);
+  const out = generic ? { sent: false, reason: "generic" } : await announceEntry(db, cfg, id, fetchImpl, log);
   return { ok: true, id, generic, discord: out.sent };
 }
 
@@ -317,7 +366,7 @@ export async function receiveWebRelease(db, cfg, b, fetchImpl = fetch, log = con
       servers: [{ key: "web", en: "skyeggs.pro", es: "skyeggs.pro", version: `#${Number(pr.number)} · ${short}` }],
       notes: stripMeta(notes), generic: false, now: Date.parse(pr.merged_at) || now,
     });
-    const out = await postChangelog(db, cfg, id, fetchImpl, log);
+    const out = await announceEntry(db, cfg, id, fetchImpl, log);
     created.push({ id, pr: Number(pr.number), discord: out.sent });
   }
   if (created.length) log.info(`[changelog] web: ${created.length} entrada(s) nueva(s)`);
@@ -345,9 +394,9 @@ export async function editChangelog(db, cfg, b, fetchImpl = fetch, log = console
   let discord = null;
   if (after.hidden && after.discordMessage) {
     await deleteMessage(cfg, channelOf(cfg), after.discordMessage, { fetchImpl });
-    db.prepare("UPDATE changelog SET discord_msg = NULL WHERE id = ?").run(e.id);
+    db.prepare("UPDATE changelog SET discord_msg = NULL, pending_post = 0 WHERE id = ?").run(e.id);
   } else if (!after.hidden && (b.announce === true || after.discordMessage)) {
-    discord = await postChangelog(db, cfg, e.id, fetchImpl, log);
+    discord = after.discordMessage ? await postChangelog(db, cfg, e.id, fetchImpl, log) : await announceEntry(db, cfg, e.id, fetchImpl, log);
   }
   return { ok: true, entry: getEntry(db, e.id), discord };
 }
