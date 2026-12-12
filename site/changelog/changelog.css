@@ -1,0 +1,85 @@
+/* Changelog público. Usa las variables de /css/styles.css. */
+
+.cl-hero {
+  position: relative; overflow: hidden; isolation: isolate;
+  padding: 7.5rem 0 3.5rem;
+  background: radial-gradient(800px 480px at 85% 30%, var(--noche-2), transparent 70%), var(--noche);
+  color: var(--blanco);
+}
+.cl-hero::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; opacity: .7;
+  background-image:
+    radial-gradient(2px 2px at 12% 22%, #fff 50%, transparent 51%),
+    radial-gradient(3px 3px at 46% 12%, #FFE58A 50%, transparent 51%),
+    radial-gradient(2px 2px at 70% 80%, #fff 50%, transparent 51%),
+    radial-gradient(2px 2px at 90% 18%, #fff 50%, transparent 51%),
+    radial-gradient(3px 3px at 28% 70%, #FFE58A 50%, transparent 51%);
+}
+.cl-hero__kicker { font-family: var(--display); font-size: 1.3rem; color: var(--yema); }
+.cl-hero__title { margin-top: .3rem; font-family: var(--display); font-weight: 400; font-size: var(--t-xl); line-height: 1.02; text-shadow: 0 5px 0 rgba(0,0,0,.3); }
+.cl-hero__lead { margin-top: 1rem; max-width: 46ch; font-size: 1.2rem; font-weight: 700; color: #E2DCFF; }
+
+.cl-filters { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 2rem; }
+.cl-chip {
+  min-height: 44px; padding: .4rem 1.1rem .5rem; cursor: pointer;
+  font: 800 1rem/1 var(--body); color: var(--blanco); background: rgba(255,255,255,.1);
+  border: 3px solid rgba(255,255,255,.55); border-radius: 999px;
+}
+.cl-chip:hover { background: rgba(255,255,255,.2); }
+.cl-chip.is-on { color: var(--tinta); background: var(--yema); border-color: var(--tinta); box-shadow: 0 4px 0 var(--tinta); }
+
+/* ---------- Línea de tiempo ---------- */
+.cl-list { padding: 3rem 0 5rem; }
+.cl-timeline { position: relative; display: grid; gap: 1.8rem; padding-left: 2.2rem; }
+.cl-timeline::before { content: ""; position: absolute; left: .55rem; top: .5rem; bottom: .5rem; width: 4px; border-radius: 4px; background: var(--cielo-claro); }
+
+.cl-entry {
+  position: relative; padding: 1.4rem 1.5rem 1.5rem;
+  background: var(--blanco); border: 3px solid var(--tinta); border-radius: var(--radius-md);
+  box-shadow: 0 6px 0 var(--tinta); scroll-margin-top: 6rem;
+}
+.cl-entry::before {
+  content: ""; position: absolute; left: -2.15rem; top: 1.6rem; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--yema); border: 3px solid var(--tinta);
+}
+.cl-entry--web::before { background: var(--cielo); }
+.cl-entry.is-focus { box-shadow: 0 0 0 5px var(--yema), 0 6px 0 5px var(--tinta); }
+
+.cl-entry__head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; }
+.cl-badge { padding: .15rem .7rem .25rem; border-radius: 999px; font-weight: 800; font-size: .9rem; background: #FFF3C4; border: 2px solid var(--yema-sombra); }
+.cl-entry--web .cl-badge { background: #E3F4FF; border-color: var(--cielo); }
+.cl-version { font-family: var(--display); font-size: 1.45rem; }
+.cl-date { color: var(--tinta-suave); font-weight: 700; font-size: .95rem; }
+.cl-anchor { margin-left: auto; color: var(--tinta-suave); font-weight: 800; text-decoration: none; opacity: .5; }
+.cl-anchor:hover { opacity: 1; }
+
+.cl-entry__title { margin-top: .5rem; font-family: var(--display); font-weight: 400; font-size: var(--t-md); line-height: 1.15; }
+.cl-entry__summary { margin-top: .4rem; color: var(--tinta-suave); }
+.cl-why { margin-top: 1rem; padding: .8rem 1rem; border-radius: 16px; background: #F3F0FF; border-left: 5px solid var(--noche-2); }
+.cl-why strong { display: block; font-weight: 800; }
+.cl-why p { margin-top: .2rem; }
+
+.cl-section { margin-top: 1.1rem; }
+.cl-section h3 { font-size: 1.05rem; font-weight: 800; }
+.cl-items { margin-top: .35rem; display: grid; gap: .3rem; }
+.cl-items li { position: relative; padding-left: 1.2rem; }
+.cl-items li::before { content: ""; position: absolute; left: .2rem; top: .7em; width: 7px; height: 7px; border-radius: 50%; background: var(--cielo); }
+.cl-section--new .cl-items li::before { background: var(--yema-sombra); }
+.cl-section--fixed .cl-items li::before { background: var(--hierba); }
+.cl-section--balance .cl-items li::before { background: var(--noche-2); }
+.cl-section--removed .cl-items li::before { background: var(--chicle); }
+
+.cl-servers { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: 1.2rem; padding-top: .9rem; border-top: 2px dashed var(--cielo-claro); }
+.cl-servers__label { font-size: .9rem; font-weight: 800; color: var(--tinta-suave); margin-right: .2rem; }
+.cl-server { padding: .1rem .6rem .2rem; border-radius: 10px; font-size: .9rem; font-weight: 700; background: #EEF5FF; font-variant-numeric: tabular-nums; }
+
+.cl-empty { margin-top: 1rem; text-align: center; font-weight: 700; color: var(--tinta-suave); }
+.cl-more { display: flex; justify-content: center; margin-top: 2rem; }
+
+@media (max-width: 600px) {
+  .cl-hero { padding-top: 6rem; }
+  .cl-timeline { padding-left: 1.6rem; }
+  .cl-timeline::before { left: .3rem; }
+  .cl-entry { padding: 1.1rem 1rem 1.2rem; }
+  .cl-entry::before { left: -1.6rem; width: 14px; height: 14px; }
+}

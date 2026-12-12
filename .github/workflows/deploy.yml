@@ -14,6 +14,7 @@ concurrency:
 permissions:
   contents: read
   packages: write
+  pull-requests: read
 
 env:
   REGISTRY: ghcr.io
@@ -88,9 +89,21 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
+      # Changelog: los últimos PR fusionados en main. La API anuncia solo los que no tenga (deduplica por número),
+      # así un despliegue cancelado por otro más nuevo no pierde su entrada.
+      - name: PR fusionados para el changelog
+        id: changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prs=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=15"             --jq '[.[] | select(.merged_at != null) | {number, title, body: ((.body // "")[0:6000]), merged_at, merge_commit_sha, head_ref: .head.ref}]' || echo '[]')
+          payload=$(jq -cn --arg sha "$GITHUB_SHA" --argjson prs "$prs" '{sha: $sha, prs: $prs}')
+          echo "payload=$(printf '%s' "$payload" | base64 -w0)" >> "$GITHUB_OUTPUT"
+
       - name: Actualizar contenedor por SSH
         uses: appleboy/ssh-action@v1.2.0
         env:
+          CHANGELOG_B64: ${{ steps.changelog.outputs.payload }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/skyeggspage' }}
           IMAGE: ${{ needs.build.outputs.image }}:latest
           API_IMAGE: ${{ needs.build.outputs.image }}-api:latest
@@ -101,7 +114,7 @@ jobs:
           port: ${{ secrets.SSH_PORT || 22 }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
-          envs: DEPLOY_PATH,IMAGE,API_IMAGE,GHCR_USER,GHCR_TOKEN
+          envs: DEPLOY_PATH,IMAGE,API_IMAGE,GHCR_USER,GHCR_TOKEN,CHANGELOG_B64
           script: |
             set -e
             cd "$DEPLOY_PATH"
@@ -127,7 +140,14 @@ jobs:
             [ "$ok" = 1 ] || { echo "El sitio no respondió a /healthz"; docker logs --tail 50 skyeggs-web; exit 1; }
             if [ "${API_ON:-0}" = 1 ]; then
               for i in $(seq 1 15); do
-                if docker exec skyeggs-api wget -qO- http://127.0.0.1:8080/api/health >/dev/null 2>&1; then echo "API arriba"; exit 0; fi
+                if docker exec skyeggs-api wget -qO- http://127.0.0.1:8080/api/health >/dev/null 2>&1; then
+                  echo "API arriba"
+                  # Changelog de la web (no frena el despliegue si falla).
+                  if [ -n "$CHANGELOG_B64" ]; then
+                    echo "$CHANGELOG_B64" | base64 -d | docker exec -i skyeggs-api node src/changelog-post.js || echo "AVISO: el changelog no se pudo enviar"
+                  fi
+                  exit 0
+                fi
                 sleep 2
               done
               echo "La API no respondió"; docker logs --tail 50 skyeggs-api; exit 1

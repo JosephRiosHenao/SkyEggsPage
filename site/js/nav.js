@@ -1,6 +1,6 @@
 // Menú de la página en celular (2026-12-08): en pantallas chicas los enlaces de arriba no cabían y solo se
 // podía ver la portada. Ahora hay un botón ☰ que abre un menú con las secciones de la página actual y
-// todas las páginas (Inicio, Creadores, Staff, Discord, Mi panel) + el cambio de idioma ES/EN.
+// todas las páginas (Inicio, Creadores, Staff, Novedades, Discord, Mi panel) + el cambio de idioma ES/EN.
 // Sirve en la portada, /creadores/ y /staff/ sin tocar su HTML: lee los enlaces de .nav__links.
 (() => {
   const nav = document.querySelector("header.nav");
@@ -13,6 +13,7 @@
     ["/", "nav.home", "Inicio", "🏠"],
     ["/creadores/", "nav.creators", "Creadores", "🎥"],
     ["/staff/", "nav.staff", "Staff", "🛡️"],
+    ["/changelog/", "nav.changelog", "Novedades", "📜"],
     [DISCORD, "nav.discord", "Discord", "💬"],
     ["/creadores/panel/", "nav.panel", "Mi panel", "🔑"],
   ];

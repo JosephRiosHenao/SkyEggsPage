@@ -1,0 +1,491 @@
+{
+  "_info": "Historial anterior al changelog automático (armado el 2026-12-11 con las imágenes de cada update, Trello y docs/). Versiones de servidor con ≈ = estimadas. Se importa una vez por id al arrancar la API (changelog.js → importHistory). Para corregir una entrada ya importada: panel/API /api/mod/changelog/edit.",
+  "places": { "77372347150746": 3259, "133190285552303": 313, "76115974028314": 232 },
+  "game": [
+    {
+      "id": "hist-2026-10-launch", "version": "1.0.0", "date": "2026-10-03T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "≈v1050" }],
+      "title": { "en": "Sky Eggs is live!", "es": "¡Sky Eggs ya está disponible!" },
+      "summary": { "en": "Grab eggs on floating islands, hatch them on your plot and collect pets that earn coins for you.", "es": "Agarra huevos en islas flotantes, incúbalos en tu plot y colecciona mascotas que ganan monedas por ti." },
+      "reason": { "en": "The first public version of the game.", "es": "La primera versión pública del juego." },
+      "new": [
+        { "en": "Lobby plus Sakura, Autumn, Winter and Candy islands", "es": "Lobby más las islas Sakura, Otoño, Invierno y Caramelo" },
+        { "en": "Your own plot to incubate eggs and show off your pets", "es": "Tu propia plot para incubar huevos y lucir tus mascotas" },
+        { "en": "Skill tree with movement, luck and income upgrades", "es": "Árbol de habilidades con mejoras de movimiento, suerte e ingresos" },
+        { "en": "Cannon to travel between islands and parachute to glide", "es": "Cañón para viajar entre islas y paracaídas para planear" },
+        { "en": "Pet index, codes WELCOME and RELEASE", "es": "Índice de mascotas y códigos WELCOME y RELEASE" }
+      ]
+    },
+    {
+      "id": "hist-2026-10-16-optimizacion", "version": "1.1.0", "date": "2026-10-16T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "v1351" }],
+      "title": { "en": "Performance update", "es": "Actualización de rendimiento" },
+      "summary": { "en": "The game runs smoother on every device.", "es": "El juego corre más fluido en todos los dispositivos." },
+      "reason": { "en": "Many players were on phones with low FPS.", "es": "Muchos jugadores juegan en celulares con pocos FPS." },
+      "new": [{ "en": "Phones can switch to landscape by rotating the device", "es": "En celular puedes girar la pantalla a horizontal" }],
+      "improved": [
+        { "en": "Lighter map decorations", "es": "Decoración del mapa más liviana" },
+        { "en": "Fewer dynamic lights and shadows", "es": "Menos luces y sombras dinámicas" },
+        { "en": "Graphics adapt to your quality setting", "es": "Los gráficos se adaptan a tu calidad gráfica" }
+      ],
+      "fixed": [
+        { "en": "The parachute no longer stays open after falling into the Lobby void", "es": "El paracaídas ya no se queda abierto al caer al vacío del Lobby" },
+        { "en": "Snowball bug on the Winter island", "es": "Error de la bola de nieve en la isla de Invierno" }
+      ],
+      "removed": [],
+      "balance": [{ "en": "200 players received the Veteran title", "es": "200 jugadores recibieron el título Veterano" }]
+    },
+    {
+      "id": "hist-2026-10-17-consola", "version": "1.1.1", "date": "2026-10-17T15:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "v1353" }],
+      "title": { "en": "Console support and more eggs", "es": "Soporte para consola y más huevos" },
+      "summary": { "en": "Play with a controller, find more eggs per day and travel cheaper.", "es": "Juega con mando, encuentra más huevos al día y viaja más barato." },
+      "new": [
+        { "en": "Console buttons and shortcuts with on-screen hints", "es": "Botones y atajos para consola con pistas en pantalla" },
+        { "en": "Free mouse on consoles", "es": "Mouse libre en consolas" },
+        { "en": "New moderation commands for the staff", "es": "Nuevos comandos de moderación para el staff" },
+        { "en": "Code 100Likes", "es": "Código 100Likes" }
+      ],
+      "improved": [
+        { "en": "More egg spawn zones and better spawn spots", "es": "Más zonas de aparición de huevos y mejor ubicadas" },
+        { "en": "Mobile parachute button moved up", "es": "Botón del paracaídas en celular más arriba" },
+        { "en": "Better shop zone detection", "es": "Mejor detección de las zonas de la tienda" }
+      ],
+      "balance": [
+        { "en": "Titan egg chance +8.5%", "es": "Probabilidad del huevo Titán +8.5 %" },
+        { "en": "Winter egg spawn luck +20%", "es": "Suerte de aparición en Invierno +20 %" },
+        { "en": "Eggs per day 60 → 80", "es": "Huevos por día 60 → 80" },
+        { "en": "Teleport price 100Qi → 1Qi", "es": "Precio del teletransporte 100Qi → 1Qi" },
+        { "en": "+100 Veteran titles", "es": "+100 títulos Veterano" }
+      ],
+      "fixed": [
+        { "en": "Parachute sound lasting too long", "es": "El sonido del paracaídas duraba demasiado" },
+        { "en": "Snowflake and flower collisions", "es": "Colisiones de copos de nieve y flores" },
+        { "en": "Pet and egg windows staying open", "es": "Ventanas de mascotas y huevos que se quedaban abiertas" }
+      ]
+    },
+    {
+      "id": "hist-2026-10-17-v1522", "version": "1.1.2", "date": "2026-10-17T21:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "v1522" }],
+      "title": { "en": "Quality of life fixes", "es": "Mejoras de comodidad" },
+      "new": [
+        { "en": "Shortcut to drop the egg you carry", "es": "Atajo para soltar el huevo que llevas" },
+        { "en": "Virtual mouse click on console", "es": "Clic de mouse virtual en consola" },
+        { "en": "Cannon tutorial for players who unlocked it", "es": "Tutorial del cañón para quien ya lo desbloqueó" },
+        { "en": "Halloween event teaser", "es": "Anuncio del evento de Halloween" }
+      ],
+      "improved": [
+        { "en": "Notifications on phones", "es": "Notificaciones en celular" },
+        { "en": "Lower volume for money sounds", "es": "Sonidos de dinero más bajos" }
+      ],
+      "fixed": [
+        { "en": "Redeeming codes on phones", "es": "Canjear códigos en celular" },
+        { "en": "Music getting stuck", "es": "La música se quedaba trabada" }
+      ]
+    },
+    {
+      "id": "hist-2026-10-17-v1523", "version": "1.1.3", "date": "2026-10-17T23:30:00Z",
+      "servers": [{ "key": "77372347150746", "version": "v1523" }],
+      "title": { "en": "Settings menu and bug fixes", "es": "Menú de configuración y correcciones" },
+      "new": [
+        { "en": "Settings menu with performance options", "es": "Menú de configuración con opciones de rendimiento" },
+        { "en": "Island animations", "es": "Animaciones en las islas" },
+        { "en": "Code Veteran with instant title", "es": "Código Veteran con título al instante" }
+      ],
+      "fixed": [
+        { "en": "Night music", "es": "Música de la noche" },
+        { "en": "Interaction prompts on phones", "es": "Botones de interacción en celular" },
+        { "en": "Cannon on phones", "es": "Cañón en celular" },
+        { "en": "Dropping eggs", "es": "Soltar huevos" },
+        { "en": "Codes WELCOME and RELEASE", "es": "Códigos WELCOME y RELEASE" }
+      ]
+    },
+    {
+      "id": "hist-2026-10-20-halloween", "version": "1.2.0", "date": "2026-10-20T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "v1867" }],
+      "title": { "en": "Halloween, FNAF and Volcanic Island", "es": "Halloween, FNAF e Isla Volcánica" },
+      "summary": { "en": "Two new islands, 16 pets and 10 eggs, including Limited FNAF pets.", "es": "Dos islas nuevas, 16 mascotas y 10 huevos, con mascotas Limited de FNAF." },
+      "new": [
+        { "en": "Halloween island between Sakura and Autumn (limited time)", "es": "Isla de Halloween entre Sakura y Otoño (por tiempo limitado)" },
+        { "en": "Volcanic Island (level 5) with cannon and teleport", "es": "Isla Volcánica (nivel 5) con cañón y teletransporte" },
+        { "en": "16 pets: Butterfly, Storm Axolotl, Fly Dog, Mecha Bug, Mortus, Dark Dragon, 404 Demon, Glitched Dragon, King Dragon and more", "es": "16 mascotas: Butterfly, Storm Axolotl, Fly Dog, Mecha Bug, Mortus, Dark Dragon, 404 Demon, Glitched Dragon, King Dragon y más" },
+        { "en": "Limited FNAF pets and eggs: Freddy, Bonnie, Chica, Foxy and Golden Freddy", "es": "Mascotas y huevos Limited de FNAF: Freddy, Bonnie, Chica, Foxy y Golden Freddy" },
+        { "en": "10 eggs: Frozen Player, Wolf, Atmosph, Death, Bunny King and the FNAF eggs", "es": "10 huevos: Frozen Player, Wolf, Atmosph, Death, Bunny King y los de FNAF" },
+        { "en": "4 NPC missions and code FNAF", "es": "4 misiones de NPC y código FNAF" },
+        { "en": "Admin Abuse event (1 hour at launch)", "es": "Evento Admin Abuse (1 hora con el estreno)" }
+      ]
+    },
+    {
+      "id": "hist-2026-10-22-v2012", "version": "1.2.1", "date": "2026-10-22T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "v2012" }],
+      "title": { "en": "Cleaner screen", "es": "Pantalla más limpia" },
+      "new": [
+        { "en": "Button to hide the inventory", "es": "Botón para ocultar el inventario" },
+        { "en": "Button to hide your own pets", "es": "Botón para ocultar tus mascotas" },
+        { "en": "Labels above NPCs", "es": "Nombres sobre los NPC" }
+      ],
+      "fixed": [
+        { "en": "Floating eggs", "es": "Huevos flotando" },
+        { "en": "Invisible collisions on several islands", "es": "Colisiones invisibles en varias islas" },
+        { "en": "Island 5 not showing for some players", "es": "La isla 5 no se veía para algunos jugadores" }
+      ]
+    },
+    {
+      "id": "hist-2026-10-26-plaza", "version": "1.3.0", "date": "2026-10-26T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "v2091" }, { "key": "133190285552303", "version": "≈v40" }],
+      "title": { "en": "Trading Plaza and island egg shops", "es": "Plaza de intercambio y tiendas de huevos en las islas" },
+      "summary": { "en": "Trade pets and eggs with other players and buy eggs on every island.", "es": "Intercambia mascotas y huevos con otros jugadores y compra huevos en cada isla." },
+      "new": [
+        { "en": "Trading Plaza, reached through a portal on Autumn Island", "es": "Plaza de intercambio, con portal en la isla de Otoño" },
+        { "en": "Trading tutorial and skill tree node", "es": "Tutorial de intercambio y su nodo en el árbol" },
+        { "en": "Egg shops on Sakura, Autumn, Winter, Candy and Volcanic with 25 new nodes", "es": "Tiendas de huevos en Sakura, Otoño, Invierno, Caramelo y Volcánica con 25 nodos nuevos" },
+        { "en": "Custom purchase prompts", "es": "Avisos de compra propios" }
+      ],
+      "fixed": [
+        { "en": "Caps lock in Settings", "es": "Bloqueo de mayúsculas en Configuración" },
+        { "en": "Invisible walls on Volcanic Island", "es": "Paredes invisibles en la Isla Volcánica" },
+        { "en": "Gifting from the shop on phones", "es": "Regalar desde la tienda en celular" },
+        { "en": "Grab-egg message failing", "es": "Fallaba el mensaje de agarrar huevos" }
+      ]
+    },
+    {
+      "id": "hist-2026-10-28-mutaciones", "version": "1.4.0", "date": "2026-10-28T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "v2157" }, { "key": "133190285552303", "version": "≈v55" }],
+      "title": { "en": "Weather mutations", "es": "Mutaciones por clima" },
+      "summary": { "en": "Dynamic weather now mutates your pets and eggs.", "es": "El clima dinámico ahora muta tus mascotas y huevos." },
+      "new": [
+        { "en": "Weathers: Rain, Thunderstorm, Blizzard, Sandstorm, Volcanic Storm and Aurora", "es": "Climas: Lluvia, Tormenta eléctrica, Nevisca, Tormenta de arena, Tormenta volcánica y Aurora" },
+        { "en": "300+ new index entries and combinations", "es": "Más de 300 entradas nuevas en el índice y combinaciones" },
+        { "en": "Anti-AFK in the Trading Plaza", "es": "Anti-AFK en la Plaza de intercambio" }
+      ],
+      "improved": [
+        { "en": "Better pet models", "es": "Mejores modelos de mascotas" },
+        { "en": "Time in the Plaza counts for weekly playtime", "es": "El tiempo en la Plaza cuenta para el tiempo semanal" },
+        { "en": "Sell up to 500 eggs at once without lag", "es": "Vende hasta 500 huevos de una vez sin lag" },
+        { "en": "Trades add pets to your index", "es": "Los intercambios agregan mascotas a tu índice" }
+      ],
+      "balance": [{ "en": "More money after each egg roll purchase", "es": "Más dinero después de cada tirada de huevos" }],
+      "fixed": [
+        { "en": "Start tutorial bugs, including Equip Best", "es": "Errores del tutorial de inicio, incluido Equipar mejores" },
+        { "en": "Bought parkour now has collisions", "es": "El parkour comprado ahora tiene colisiones" },
+        { "en": "Any island works for the cannon tutorial", "es": "Cualquier isla sirve para el tutorial del cañón" },
+        { "en": "Grabbing pets in the trading zone", "es": "Agarrar mascotas en la zona de intercambio" }
+      ]
+    },
+    {
+      "id": "hist-2026-10-30-v2247", "version": "1.4.1", "date": "2026-10-30T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "v2247" }],
+      "title": { "en": "VIP and weather tuning", "es": "Ajustes de VIP y clima" },
+      "new": [{ "en": "Plot location indicator when you are far away", "es": "Indicador de dónde está tu plot cuando estás lejos" }],
+      "improved": [
+        { "en": "VIP pass gives more money (scales with your income)", "es": "El pase VIP da más dinero (según tus ingresos)" },
+        { "en": "Clearer Volcanic Storm", "es": "Tormenta volcánica más visible" },
+        { "en": "Weather effects and mutation effects have separate settings", "es": "Efectos del clima y de mutaciones con ajustes separados" }
+      ],
+      "balance": [{ "en": "Weathers rotate every 10 minutes", "es": "Los climas cambian cada 10 minutos" }],
+      "fixed": [
+        { "en": "Money from mutated pets", "es": "Dinero de mascotas mutadas" },
+        { "en": "Gifting now shows the other player's name", "es": "Al regalar ya se ve el nombre del otro jugador" },
+        { "en": "Grabbing an egg from a frozen player", "es": "Agarrar el huevo de un jugador congelado" }
+      ]
+    },
+    {
+      "id": "hist-2026-10-31-pases", "version": "1.5.0", "date": "2026-10-31T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "v2266" }],
+      "title": { "en": "New passes, boosts and shop", "es": "Pases, boosts y tienda nuevos" },
+      "new": [
+        { "en": "Coins x3, x4 and x5 passes (the highest one counts)", "es": "Pases Coins x3, x4 y x5 (cuenta el mayor)" },
+        { "en": "Fast Hatch x2 to x5, works offline too", "es": "Fast Hatch x2 a x5, también desconectado" },
+        { "en": "Cannon Pro: one free shot per island each day", "es": "Cañón Pro: un disparo gratis por isla al día" },
+        { "en": "Deluxe Parachute: +75% speed, rainbow sail and trail", "es": "Paracaídas Deluxe: +75 % de velocidad, vela arcoíris y estela" },
+        { "en": "Halloween Bundle with 5 eggs and 5 FNAF pets", "es": "Pack de Halloween con 5 huevos y 5 mascotas de FNAF" },
+        { "en": "Temporary x2 boosts (coins, luck, hatch) of 15 min and 1 h", "es": "Boosts temporales x2 (monedas, suerte, incubación) de 15 min y 1 h" }
+      ],
+      "improved": [{ "en": "Shop with new icons, animated cards and a BOOSTS section", "es": "Tienda con íconos nuevos, tarjetas animadas y sección BOOSTS" }]
+    },
+    {
+      "id": "hist-2026-11-02-beach", "version": "1.6.0", "date": "2026-11-02T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "v2376" }, { "key": "133190285552303", "version": "≈v80" }],
+      "title": { "en": "Beach Island, Mailbox and Glider", "es": "Isla Playa, Buzón y Glider" },
+      "summary": { "en": "A new island, weekly rewards for the top players and a full parachute upgrade branch.", "es": "Isla nueva, premios semanales para el top y una rama completa de mejoras del paracaídas." },
+      "new": [
+        { "en": "Beach Island (level 6) with 15 pets and 5 eggs", "es": "Isla Playa (nivel 6) con 15 mascotas y 5 huevos" },
+        { "en": "Mailbox to receive rewards", "es": "Buzón para recibir recompensas" },
+        { "en": "Weekly rewards for the leaderboard top", "es": "Recompensas semanales para el top de los leaderboards" },
+        { "en": "Glider branch: 36 parachute upgrades", "es": "Rama Glider: 36 mejoras del paracaídas" }
+      ],
+      "improved": [{ "en": "New weather visuals, optimized and much prettier", "es": "Visuales de clima nuevos, más livianos y mucho más bonitos" }],
+      "fixed": [
+        { "en": "Visual bug holding a mutated egg or pet", "es": "Error visual al sostener un huevo o mascota mutado" },
+        { "en": "Mutation lost when placing pets with Equip Best", "es": "Se perdía la mutación al colocar mascotas con Equipar mejores" }
+      ]
+    },
+    {
+      "id": "hist-2026-11-04-creadores", "version": "1.6.1", "date": "2026-11-04T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "≈v2430" }, { "key": "133190285552303", "version": "≈v95" }],
+      "title": { "en": "Creators and mobile controls", "es": "Creadores y controles en celular" },
+      "new": [
+        { "en": "Content creator program with in-game tags", "es": "Programa de creadores de contenido con etiquetas en el juego" },
+        { "en": "Mobile parachute button and button to hide the interface", "es": "Botón de paracaídas en celular y botón para ocultar la interfaz" }
+      ],
+      "improved": [
+        { "en": "Sprint stays on after respawning", "es": "El sprint se mantiene al reaparecer" },
+        { "en": "Plaza servers fill up first so finding friends is easier", "es": "Los servidores de la Plaza se llenan antes de abrir otro: es más fácil encontrar amigos" }
+      ],
+      "balance": [{ "en": "Beach Island prices adjusted", "es": "Precios de la Isla Playa ajustados" }]
+    },
+    {
+      "id": "hist-2026-11-06-fusiones", "version": "1.7.0", "date": "2026-11-06T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "≈v2480" }, { "key": "133190285552303", "version": "≈v105" }],
+      "title": { "en": "Fusion Machine and selling options", "es": "Máquina de Fusiones y opciones de venta" },
+      "new": [
+        { "en": "Fusion Machine: combine 2 to 6 eggs or pets into one egg", "es": "Máquina de Fusiones: combina de 2 a 6 huevos o mascotas en un huevo" },
+        { "en": "Sell by rarity, by size or only light pets", "es": "Vende por rareza, por tamaño o solo los livianos" },
+        { "en": "Rarity guarantee for new players", "es": "Garantía de rareza para jugadores nuevos" },
+        { "en": "Leaderboards in the Trading Plaza", "es": "Leaderboards en la Plaza de intercambio" }
+      ],
+      "improved": [
+        { "en": "Tips to sell and hatch faster", "es": "Avisos para vender e incubar más rápido" },
+        { "en": "Leaderboards load faster on new servers", "es": "Los leaderboards cargan más rápido en servidores nuevos" }
+      ],
+      "fixed": [
+        { "en": "Cut-off scrolling in the plot lists, shop and Settings", "es": "Listas de la plot, la tienda y Configuración cortadas" },
+        { "en": "Grabbing eggs while dead", "es": "Se podía agarrar un huevo estando muerto" },
+        { "en": "Chairs on Beach Island", "es": "Sillas de la Isla Playa" }
+      ]
+    },
+    {
+      "id": "hist-2026-11-10-mushroom", "version": "1.8.0", "date": "2026-11-10T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "≈v2580" }, { "key": "133190285552303", "version": "≈v130" }],
+      "title": { "en": "Mushroom Island and Weather Machine", "es": "Isla Hongo y Máquina de Clima" },
+      "new": [
+        { "en": "Mushroom Island (level 7) with 14 pets and 5 eggs", "es": "Isla Hongo (nivel 7) con 14 mascotas y 5 huevos" },
+        { "en": "Weather Machine: use weather crystals to choose the next weather", "es": "Máquina de Clima: usa cristales para elegir el próximo clima" }
+      ],
+      "improved": [{ "en": "Islands always have plenty of eggs", "es": "Las islas siempre tienen muchos huevos" }],
+      "fixed": [{ "en": "Friends boost now updates while you play", "es": "El boost de amigos se actualiza mientras juegas" }]
+    },
+    {
+      "id": "hist-2026-11-12-plot", "version": "1.8.1", "date": "2026-11-12T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "≈v2630" }],
+      "title": { "en": "Open All and hatch timer", "es": "Abrir todos y contador de incubación" },
+      "new": [
+        { "en": "Open All button on your plot", "es": "Botón Abrir todos en tu plot" },
+        { "en": "Visible hatch countdown on every egg", "es": "Cuenta atrás visible en cada huevo" }
+      ],
+      "improved": [{ "en": "Plot panel hides when you don't need it", "es": "El panel de la plot se esconde cuando no lo necesitas" }]
+    },
+    {
+      "id": "hist-2026-11-15-mutaciones", "version": "1.9.0", "date": "2026-11-15T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "≈v2700" }, { "key": "133190285552303", "version": "≈v160" }],
+      "title": { "en": "Mutation Machine", "es": "Máquina de Mutaciones" },
+      "new": [{ "en": "Mutation Machine: pick the mutation you want for a pet or egg", "es": "Máquina de Mutaciones: elige la mutación que quieres para una mascota o huevo" }],
+      "improved": [{ "en": "Codes box with clearer messages", "es": "Caja de códigos con mensajes más claros" }]
+    },
+    {
+      "id": "hist-2026-11-18-ruleta", "version": "1.10.0", "date": "2026-11-18T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "≈v2770" }, { "key": "133190285552303", "version": "≈v175" }],
+      "title": { "en": "Spin wheel, playtime rewards and Hoverboard", "es": "Ruleta, premios por tiempo y Hoverboard" },
+      "new": [
+        { "en": "Spin wheel with free spins every hour", "es": "Ruleta con giros gratis cada hora" },
+        { "en": "Playtime rewards, including permanent passes", "es": "Premios por tiempo jugado, con pases permanentes" },
+        { "en": "Hoverboard, a rare spin wheel prize", "es": "Hoverboard, premio raro de la ruleta" }
+      ],
+      "improved": [{ "en": "You rejoin automatically before the idle kick", "es": "Vuelves a entrar solo antes de que te saque la inactividad" }]
+    },
+    {
+      "id": "hist-2026-11-20-top50", "version": "1.10.1", "date": "2026-11-20T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "≈v2820" }, { "key": "133190285552303", "version": "≈v185" }],
+      "title": { "en": "Top 50 leaderboards and titles", "es": "Leaderboards top 50 y títulos" },
+      "new": [
+        { "en": "Leaderboards show the top 50 with a podium", "es": "Los leaderboards muestran el top 50 con podio" },
+        { "en": "Animated titles for the top players, translated", "es": "Títulos animados para el top, traducidos" },
+        { "en": "Prizes from skyeggs.pro arrive in your Mailbox", "es": "Los premios de skyeggs.pro llegan a tu Buzón" }
+      ],
+      "balance": [{ "en": "Income board moves to the Lobby with weekly prizes", "es": "El tablero de Ingresos pasa al Lobby con premios semanales" }],
+      "fixed": [{ "en": "Hatch timer now shows Fast Hatch speed", "es": "El contador de incubación ya muestra la velocidad de Fast Hatch" }]
+    },
+    {
+      "id": "hist-2026-11-23-abyssal", "version": "1.11.0", "date": "2026-11-23T19:35:00Z",
+      "servers": [{ "key": "77372347150746", "version": "≈v2890" }, { "key": "133190285552303", "version": "≈v205" }],
+      "title": { "en": "Abyssal Reef: the underwater island", "es": "Abyssal Reef: la isla bajo el agua" },
+      "summary": { "en": "Dive into a new island inside a giant water bubble. Watch your oxygen!", "es": "Entra a una isla nueva dentro de una burbuja de agua gigante. ¡Cuida tu oxígeno!" },
+      "new": [
+        { "en": "Abyssal Reef (level 8)", "es": "Abyssal Reef (nivel 8)" },
+        { "en": "Oxygen underwater and 5 Deep Breath upgrades", "es": "Oxígeno bajo el agua y 5 mejoras Deep Breath" },
+        { "en": "Lava now burns little by little, with 5 Lava Skin upgrades", "es": "La lava ahora quema poco a poco, con 5 mejoras Lava Skin" },
+        { "en": "Important notices are also saved in the chat", "es": "Los avisos importantes también quedan en el chat" }
+      ],
+      "balance": [{ "en": "Immortal One is now Legendary; Pastel Hexarium is the rarest Mythic", "es": "Immortal One pasa a Legendary; Pastel Hexarium es la Mythic más rara" }],
+      "fixed": [{ "en": "Imprecise collisions on the new island", "es": "Colisiones imprecisas en la isla nueva" }]
+    },
+    {
+      "id": "hist-2026-11-24-discord", "version": "1.11.1", "date": "2026-11-24T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "v2914" }],
+      "title": { "en": "Discord egg alerts and staff program", "es": "Alertas de huevos en Discord y programa de staff" },
+      "new": [
+        { "en": "Absurd eggs are announced on Discord with a Join button", "es": "Los huevos absurdos se anuncian en Discord con botón para unirse" },
+        { "en": "Staff program: Helper, Moderator Jr and Moderator ranks", "es": "Programa de staff: rangos Helper, Moderator Jr y Moderator" }
+      ],
+      "improved": [{ "en": "Creator ranks update automatically from the website", "es": "Los rangos de creador se actualizan solos desde la página" }],
+      "fixed": [{ "en": "Eggs from private servers are no longer announced", "es": "Ya no se anuncian huevos de servidores privados" }]
+    },
+    {
+      "id": "hist-2026-11-26-buzon", "version": "1.11.2", "date": "2026-11-26T23:31:00Z",
+      "servers": [{ "key": "77372347150746", "version": "≈v2950" }],
+      "title": { "en": "Mailbox fixes", "es": "Arreglos del Buzón" },
+      "improved": [
+        { "en": "Rewards are delivered directly when you are online", "es": "Las recompensas se entregan directo si estás conectado" },
+        { "en": "Pets and signs that didn't load now retry by themselves", "es": "Mascotas y carteles que no cargaban ahora se reintentan solos" }
+      ],
+      "fixed": [{ "en": "A full Mailbox could block all new mail", "es": "Un Buzón lleno podía bloquear todo el correo nuevo" }]
+    },
+    {
+      "id": "hist-2026-12-02-navidad", "version": "1.12.0", "date": "2026-12-02T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "≈v3060" }, { "key": "133190285552303", "version": "≈v255" }, { "key": "76115974028314", "version": "≈v150" }],
+      "title": { "en": "Christmas and Krampus", "es": "Navidad y Krampus" },
+      "summary": { "en": "The Lobby dresses up for Christmas and a portal opens every hour to face Krampus.", "es": "El Lobby se viste de Navidad y cada hora se abre un portal para enfrentar a Krampus." },
+      "new": [
+        { "en": "Krampus portal in the Lobby every hour", "es": "Portal de Krampus en el Lobby cada hora" },
+        { "en": "Krampus horror minigame: survive and defeat him to win Christmas eggs", "es": "Minijuego de terror de Krampus: sobrevive y derrótalo para ganar huevos de Navidad" },
+        { "en": "Christmas Limited pets: Bubble, Zooble, Kinger and Jax", "es": "Mascotas Limited de Navidad: Bubble, Zooble, Kinger y Jax" },
+        { "en": "Pomni egg", "es": "Huevo de Pomni" },
+        { "en": "Christmas Lobby and plots", "es": "Lobby y plots de Navidad" }
+      ],
+      "improved": [
+        { "en": "Start tutorial guides you to the nearest egg and to Sprint", "es": "El tutorial de inicio te guía al huevo más cercano y al Sprint" },
+        { "en": "Next island goal on screen", "es": "Objetivo de la próxima isla en pantalla" }
+      ],
+      "balance": [{ "en": "Bubble, Zooble and Kinger earn much more", "es": "Bubble, Zooble y Kinger ganan mucho más" }],
+      "removed": [{ "en": "Halloween island and Halloween products", "es": "Isla y productos de Halloween" }]
+    },
+    {
+      "id": "hist-2026-12-04-krampus", "version": "1.12.1", "date": "2026-12-04T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "≈v3100" }, { "key": "76115974028314", "version": "≈v175" }],
+      "title": { "en": "Krampus scoreboard and prize reveal", "es": "Marcador de Krampus y revelación del premio" },
+      "new": [
+        { "en": "Final scoreboard with every player", "es": "Marcador final con todos los jugadores" },
+        { "en": "Your prize is revealed when you return to Sky Eggs", "es": "Tu premio se revela al volver a Sky Eggs" }
+      ],
+      "improved": [{ "en": "No limit on portal entries", "es": "Sin límite de entradas al portal" }],
+      "fixed": [{ "en": "Spawn point in the Krampus map", "es": "Punto de aparición en el mapa de Krampus" }]
+    },
+    {
+      "id": "hist-2026-12-07-eclipse", "version": "1.13.0", "date": "2026-12-07T22:00:00Z",
+      "servers": [{ "key": "77372347150746", "version": "≈v3160" }, { "key": "133190285552303", "version": "≈v285" }, { "key": "76115974028314", "version": "≈v195" }],
+      "title": { "en": "Eclipse Island, Mythic eggs and Ancestral pets", "es": "Isla Eclipse, huevos Mythic y mascotas Ancestral" },
+      "summary": { "en": "The highest island yet, fragile Mythic eggs and a new rarity above Mythic.", "es": "La isla más alta hasta ahora, huevos Mythic frágiles y una rareza nueva por encima de Mythic." },
+      "new": [
+        { "en": "Eclipse Island (level 9)", "es": "Isla Eclipse (nivel 9)" },
+        { "en": "13 fragile Mythic eggs: bring them to your plot before time runs out", "es": "13 huevos Mythic frágiles: llévalos a tu plot antes de que acabe el tiempo" },
+        { "en": "Ancestral rarity with 19 pets", "es": "Rareza Ancestral con 19 mascotas" },
+        { "en": "Mythic Lab: 18 upgrades for more time and safer eggs", "es": "Mythic Lab: 18 mejoras para tener más tiempo y huevos más seguros" }
+      ],
+      "balance": [{ "en": "Jax: 5% chance when defeating Krampus", "es": "Jax: 5 % al derrotar a Krampus" }]
+    },
+    {
+      "id": "hist-2026-12-09-krampus-rutas", "version": "1.13.1", "date": "2026-12-09T22:00:00Z",
+      "servers": [{ "key": "76115974028314", "version": "≈v215" }],
+      "title": { "en": "More Krampus", "es": "Más Krampus" },
+      "new": [
+        { "en": "Several Krampus at once on a street network", "es": "Varios Krampus a la vez en una red de calles" },
+        { "en": "New spectator mode", "es": "Modo espectador nuevo" }
+      ],
+      "balance": [{ "en": "Stuns are limited", "es": "Los aturdimientos son limitados" }]
+    }
+  ],
+  "web": [
+    {
+      "id": "pr:1", "version": "1.0.0", "date": "2026-11-20T18:00:00Z",
+      "servers": [{ "key": "web", "version": "#1–#3" }],
+      "title": { "en": "Try your luck at skyeggs.pro", "es": "Prueba tu suerte en skyeggs.pro" },
+      "summary": { "en": "Roll for a pet on the website and receive it in your in-game Mailbox.", "es": "Tira por una mascota en la página y recíbela en el Buzón del juego." },
+      "new": [
+        { "en": "Search your Roblox account with suggestions", "es": "Busca tu cuenta de Roblox con sugerencias" },
+        { "en": "Prizes sent to the Mailbox or as a SKY code", "es": "Premios al Buzón o como código SKY" }
+      ]
+    },
+    {
+      "id": "pr:4", "version": "1.1.0", "date": "2026-11-21T18:00:00Z",
+      "servers": [{ "key": "web", "version": "#4–#5" }],
+      "title": { "en": "Creator program", "es": "Programa de creadores" },
+      "new": [
+        { "en": "Creator program page and panel with Discord login", "es": "Página del programa de creadores y panel con login de Discord" },
+        { "en": "Link your Roblox account without codes", "es": "Vincula tu cuenta de Roblox sin códigos" }
+      ]
+    },
+    {
+      "id": "pr:6", "version": "1.2.0", "date": "2026-11-23T18:00:00Z",
+      "servers": [{ "key": "web", "version": "#6–#7" }],
+      "title": { "en": "Staff program and automatic creator ranks", "es": "Programa de staff y rangos de creador automáticos" },
+      "new": [
+        { "en": "Staff program page: Helper, Moderator Jr and Moderator", "es": "Página del programa de staff: Helper, Moderator Jr y Moderator" },
+        { "en": "Creator ranks go up with weekly views", "es": "Los rangos de creador suben con las vistas semanales" }
+      ]
+    },
+    {
+      "id": "pr:8", "version": "1.3.0", "date": "2026-11-24T16:00:00Z",
+      "servers": [{ "key": "web", "version": "#8–#13" }],
+      "title": { "en": "Discord bot", "es": "Bot de Discord" },
+      "new": [
+        { "en": "Approved creator videos are announced on Discord", "es": "Los videos aprobados de los creadores se anuncian en Discord" },
+        { "en": "Absurd egg alerts with a Join button", "es": "Alertas de huevos absurdos con botón Unirse" },
+        { "en": "Edit your social links and choose a theme in the panel", "es": "Edita tus redes y elige tema en el panel" }
+      ],
+      "improved": [{ "en": "YouTube views are read automatically", "es": "Las vistas de YouTube se leen solas" }]
+    },
+    {
+      "id": "pr:14", "version": "1.3.1", "date": "2026-11-24T23:00:00Z",
+      "servers": [{ "key": "web", "version": "#14–#17" }],
+      "title": { "en": "Cleaner announcements", "es": "Anuncios más limpios" },
+      "improved": [
+        { "en": "Shorter Discord announcements with only what matters", "es": "Anuncios de Discord más cortos, solo lo importante" },
+        { "en": "Review cards with Approve and Reject buttons", "es": "Tarjetas de revisión con botones Aprobar y Rechazar" },
+        { "en": "Better TikTok support and welcome page", "es": "Mejor soporte de TikTok y bienvenida" }
+      ],
+      "fixed": [
+        { "en": "Approved videos are announced right away", "es": "Los videos aprobados se anuncian al momento" },
+        { "en": "Eggs from private servers are not posted", "es": "No se publican huevos de servidores privados" }
+      ]
+    },
+    {
+      "id": "pr:18", "version": "1.3.2", "date": "2026-11-26T18:00:00Z",
+      "servers": [{ "key": "web", "version": "#18" }],
+      "title": { "en": "Egg alerts know when the egg is gone", "es": "Las alertas saben cuándo el huevo desapareció" },
+      "fixed": [{ "en": "An egg alert closes when the egg disappears without being grabbed", "es": "La alerta se cierra cuando el huevo desaparece sin que nadie lo agarre" }]
+    },
+    {
+      "id": "pr:19", "version": "1.4.0", "date": "2026-12-02T18:00:00Z",
+      "servers": [{ "key": "web", "version": "#19–#20" }],
+      "title": { "en": "Krampus portal alerts", "es": "Avisos del portal de Krampus" },
+      "new": [
+        { "en": "Discord shows when the Krampus portal opens and closes, in a single message", "es": "Discord avisa cuándo se abre y se cierra el portal de Krampus, en un solo mensaje" },
+        { "en": "Move your account to a new Discord with a private link", "es": "Pasa tu cuenta a un Discord nuevo con un enlace privado" }
+      ]
+    },
+    {
+      "id": "pr:21", "version": "1.5.0", "date": "2026-12-08T18:00:00Z",
+      "servers": [{ "key": "web", "version": "#21–#26" }],
+      "title": { "en": "English website and phone menu", "es": "Página en inglés y menú para celular" },
+      "new": [
+        { "en": "The website switches between English and Spanish by your country", "es": "La página cambia entre inglés y español según tu país" },
+        { "en": "Menu for phones", "es": "Menú para celular" },
+        { "en": "Ancestral pets in Try your luck", "es": "Mascotas Ancestral en Prueba tu suerte" }
+      ],
+      "improved": [
+        { "en": "Pending prizes can be sent again without duplicates", "es": "Los premios pendientes se pueden reenviar sin duplicarse" },
+        { "en": "More reliable updates of the website", "es": "Actualizaciones de la página más confiables" }
+      ]
+    },
+    {
+      "id": "pr:27", "version": "1.6.0", "date": "2026-12-11T18:00:00Z",
+      "servers": [{ "key": "web", "version": "#27" }],
+      "title": { "en": "Player reports with follow-up", "es": "Reportes de jugadores con seguimiento" },
+      "new": [
+        { "en": "The staff follows every report until it is solved", "es": "El staff sigue cada reporte hasta resolverlo" },
+        { "en": "History of everything sent and staff invitations", "es": "Historial de todo lo enviado e invitaciones al staff" }
+      ],
+      "improved": [{ "en": "Forms keep what you typed if you leave the page", "es": "Los formularios guardan lo escrito si sales de la página" }]
+    }
+  ]
+}
