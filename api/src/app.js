@@ -27,6 +27,9 @@ import { announceVideo, refreshVideoMessage, handleVideoButton, resendVideo } fr
 import { receiveEggAlert, updateEggAlert, handleEggButton, expireOldAlerts, refreshEggMessage, resendEggAlert } from "./eggAlerts.js";
 import { receivePortalNotice, closePortalMessage } from "./eventPortal.js";
 import { saveCatalog, catalog, assetImage, syncAssets, assetStatus } from "./assets.js";
+import * as R from "./reports.js";
+import { createInvite, listInvites, revokeInvite, peekInvite, acceptInvite, canInvite } from "./invites.js";
+import { history, historyTypes } from "./history.js";
 import { ingest as ingestWeb, recordHit, webReport, countryOf, langForCountry, purgeWebStats } from "./webstats.js";
 
 // Límite simple por clave (ventana deslizante en memoria).
@@ -40,9 +43,16 @@ export class Limiter {
     if (this.hits.size > 50_000) this.hits.delete(this.hits.keys().next().value);
     return true;
   }
+  // ¿Queda cupo? (sin gastarlo). Para formularios: solo cuenta un envío que salió bien.
+  can(key, now = Date.now()) { return (this.hits.get(key) || []).filter((t) => now - t < this.windowMs).length < this.max; }
+  // Segundos hasta que se libere un cupo.
+  retryAfter(key, now = Date.now()) {
+    const arr = (this.hits.get(key) || []).filter((t) => now - t < this.windowMs);
+    return arr.length < this.max ? 0 : Math.max(1, Math.ceil((arr[0] + this.windowMs - now) / 1000));
+  }
 }
 
-class HttpError extends Error { constructor(status, code, field = null) { super(code); this.status = status; this.code = code; this.field = field; } }
+class HttpError extends Error { constructor(status, code, field = null, extra = null) { super(code); this.status = status; this.code = code; this.field = field; this.extra = extra; } }
 
 // Lee las vistas de una evidencia y guarda el resultado (no lanza).
 export async function probeEvidence(db, cfg, id, url, probe, log = console, now = Date.now()) {
@@ -169,6 +179,14 @@ export function startLifecycle({ db, cfg, fetchImpl = fetch, log = console }) {
     // Portal de Krampus: cuando la ventana ya cerró, el mensaje único pasa a "cerrado" con la próxima apertura.
     await closePortalMessage(db, cfg, fetchImpl, log).catch((e) => log.error("[portal] cerrar", e));
   }, 60_000);
+  // Reportes: cada minuto refresca los casos cuyo reportado se conectó o desconectó y avisa de los que siguen
+  // sin respuesta con el jugador conectado.
+  let reportSweep = false;
+  const reportTimer = setInterval(async () => {
+    if (reportSweep) return;
+    reportSweep = true;
+    try { await R.sweepReportAlerts(db, cfg, fetchImpl); } catch (e) { log.error("[reportes]", e); } finally { reportSweep = false; }
+  }, 60_000);
   const pollTimer = setInterval(async () => {
     if (polling || !botEnabled(cfg)) return;
     polling = true;
@@ -184,6 +202,7 @@ export function startLifecycle({ db, cfg, fetchImpl = fetch, log = console }) {
       // Imágenes del catálogo que faltan (las nuevas de cada update del juego).
       syncAssets(db, cfg, fetchImpl, log).catch(() => {});
       try { purgeWebStats(db); } catch (e) { log.warn(`[web] limpieza: ${e.message}`); }
+      try { R.purgeSessions(db); } catch (e) { log.warn(`[reportes] limpieza: ${e.message}`); }
       const out = evaluateCreators(db, cfg);
       if (out.changes.length || out.warnings) {
         log.info(`[creadores] ${out.changes.length} cambio(s) de rango, ${out.warnings} aviso(s)`);
@@ -213,11 +232,12 @@ export function startLifecycle({ db, cfg, fetchImpl = fetch, log = console }) {
   };
   const timer = setInterval(tick, 15 * 60_000);
   setTimeout(tick, 20_000);
-  return () => { clearInterval(timer); clearInterval(pollTimer); clearInterval(sweepTimer); clearInterval(eggTimer); };
+  return () => { clearInterval(timer); clearInterval(pollTimer); clearInterval(sweepTimer); clearInterval(eggTimer); clearInterval(reportTimer); };
 }
 
 export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (c, u) => probeViews(c, u, fetchImpl) }) {
   C.setGrace(cfg);
+  try { const n = R.migrateLegacyReports(db); if (n) log.info(`[reportes] ${n} reporte(s) viejos agrupados en casos`); } catch (e) { log.warn(`[reportes] migración: ${e.message}`); }
   const limits = {
     roll: new Limiter(cfg.rollsPerMinute, 60_000),
     search: new Limiter(20, 60_000),
@@ -231,7 +251,14 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     publicList: new Limiter(30, 60_000),
     track: new Limiter(120, 60_000),
     geo: new Limiter(30, 60_000),
+    gameReport: new Limiter(20, 60_000),
   };
+  // Formularios: solo se gasta cupo cuando el envío sale bien (antes, cada intento fallido por una
+  // respuesta incompleta gastaba uno y la persona terminaba viendo «Vas muy rápido» al enviar).
+  function formGate(limiter, key) {
+    if (!limiter.can(key)) throw new HttpError(429, "slow_down", null, { retryAfter: limiter.retryAfter(key) });
+    return () => limiter.take(key);
+  }
   const ipOf = (req) => String(req.headers[cfg.ipHeader] || req.socket.remoteAddress || "?").split(",")[0].trim().slice(0, 64);
   // Identificador de visitante no reversible (cambia cada día).
   const visitorOf = (req, day) =>
@@ -304,11 +331,12 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     if (u && !u.roles.inGuild) throw new HttpError(403, "join_guild");
     if (u && !u.roblox) throw new HttpError(403, "link_roblox");
     const name = u && (u.globalName ? `${u.globalName} (@${u.username})` : `@${u.username}`);
-    if (u && u.roles.admin) return { id: u.id, name, role: "admin", staffRank: u.roles.staffRank };
+    const robloxId = u?.roblox?.userId || null;
+    if (u && u.roles.admin) return { id: u.id, name, role: "admin", staffRank: u.roles.staffRank, robloxId };
     const need = adminOnly ? "admin" : min;
     const role = u?.roles.moderator ? "moderator" : u?.roles.modjr ? "modjr" : u?.roles.helper ? "helper" : null;
     const order = { helper: 1, modjr: 2, moderator: 3, admin: 4 };
-    if (u && role && order[role] >= order[need]) return { id: u.id, name, role, staffRank: u.roles.staffRank };
+    if (u && role && order[role] >= order[need]) return { id: u.id, name, role, staffRank: u.roles.staffRank, robloxId };
     throw new HttpError(u ? 403 : 401, u ? "forbidden" : "unauthorized");
   }
   const staffMember = (req, min) => staffActor(req, false, min);
@@ -325,6 +353,14 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     if (!limits.creator.take(u.id)) throw new HttpError(429, "slow_down");
     return u;
   }
+  async function gameReport(req, source) {
+    requireGame(req);
+    const body = await readJson(req, 4096);
+    if (!limits.gameReport.take(`r${Number(body?.reporterId) || 0}`)) return { ok: false, error: "slow_down" };
+    const out = tx(db, () => R.submitReport(db, { ...body, source }));
+    if (out.ok) R.syncCaseMessage(db, cfg, out.caseId, fetchImpl).catch(() => {});
+    return out;
+  }
   // Errores de reglas del programa → 400/403/404 con su código.
   // Bienvenidas y ascensos del staff en el canal de anuncios (las bajadas no se anuncian).
   const NAME = { Helper: "Helper", ModeratorJr: "Moderator Jr", Moderator: "Moderator" };
@@ -336,7 +372,7 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     if (from && order.indexOf(job.staffRank) <= order.indexOf(from)) return;
     const s = S.getStaff(db, job.discordId);
     const text = from === "None" || !from
-      ? `🎉 ¡Demos la bienvenida a <@${job.discordId}> (${s?.roblox_name || ""}) como nuevo **Helper** del staff!`
+      ? `🎉 ¡Demos la bienvenida a <@${job.discordId}> (${s?.roblox_name || ""}) como nuevo **${NAME[job.staffRank]}** del staff!`
       : `⬆️ ¡<@${job.discordId}> (${s?.roblox_name || ""}) ahora es **${NAME[job.staffRank]}**! Felicidades.`;
     announce(db, cfg, "staff_rank", { text, users: [job.discordId] }, fetchImpl);
   }
@@ -665,13 +701,9 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
       return gameRedeem(db, cfg, body);
     },
 
-    "POST /api/game/staff/report": async (req) => {
-      requireGame(req);
-      const body = await readJson(req, 4096);
-      const out = S.recordReport(db, body);
-      if (out.ok) announce(db, cfg, "game_report", { text: `📣 **Reporte del juego**: ${String(body.reporterName).slice(0, 20)} reportó a **${String(body.targetName).slice(0, 20)}**${body.online ? " (en el servidor ahora)" : ""}. Atiéndelo en ${cfg.siteUrl}/creadores/panel/#staff-reportes` }, fetchImpl);
-      return out;
-    },
+    // Reportes: ;Report (staff/report) y el botón 🚩 del juego (report). Se acumulan en un caso por jugador.
+    "POST /api/game/staff/report": async (req) => gameReport(req, "command"),
+    "POST /api/game/report": async (req) => gameReport(req, "button"),
 
     // ----- Panel -----
     "POST /api/admin/login": async (req) => {
@@ -811,9 +843,10 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     "POST /api/account/roblox": async (req) => {
       checkOrigin(req);
       const u = requireUser(req, { allowUnlinked: true });
-      if (!limits.apply.take(`r${u.id}`)) throw new HttpError(429, "slow_down");
+      const spend = formGate(limits.apply, `r${u.id}`);
       const b = await readJson(req, 256);
       const out = run(() => C.linkAccount(db, u.id, b.robloxUserId));
+      spend();
       C.audit(db, { id: u.id, name: u.globalName ? `${u.globalName} (@${u.username})` : `@${u.username}`, role: "user" }, "account.roblox", `@${out.roblox.name}`, { roblox: out.roblox.userId });
       // Si ya era creador o staff aprobado y le faltaba el rol en Discord, se pone ahora.
       await reconcileRoles(u.id);
@@ -848,9 +881,10 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     "POST /api/creators/apply": async (req) => {
       checkOrigin(req);
       const u = requireUser(req);
-      if (!limits.apply.take(u.id)) throw new HttpError(429, "slow_down");
+      const spend = formGate(limits.apply, u.id);
       const body = await readJson(req, 8192);
       const out = run(() => C.submitApplication(db, u.id, body));
+      spend();
       postReview(db, cfg, "creator_application", out.id, fetchImpl);
       return out;
     },
@@ -932,9 +966,10 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     "POST /api/staff/excuse": async (req) => {
       checkOrigin(req);
       const u = requireUser(req);
-      if (!limits.creator.take(u.id)) throw new HttpError(429, "slow_down");
+      const spend = formGate(limits.apply, `x${u.id}`);
       const body = await readJson(req, 4096);
       const out = run(() => S.submitExcuse(db, cfg, u.id, body));
+      spend();
       const rank = S.getStaff(db, u.id)?.rank;
       postReview(db, cfg, "staff_excuse", out.id, fetchImpl);
       return out;
@@ -943,9 +978,10 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     "POST /api/staff/apply": async (req) => {
       checkOrigin(req);
       const u = requireUser(req);
-      if (!limits.apply.take(`s${u.id}`)) throw new HttpError(429, "slow_down");
+      const spend = formGate(limits.apply, `s${u.id}`);
       const body = await readJson(req, 40_000);
       const out = run(() => S.submitStaffApplication(db, u.id, body));
+      spend();
       postReview(db, cfg, "staff_application", out.id, fetchImpl);
       return out;
     },
@@ -961,9 +997,10 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     "POST /api/staff/evidence": async (req) => {
       checkOrigin(req);
       const u = requireUser(req);
-      if (!limits.creator.take(u.id)) throw new HttpError(429, "slow_down");
+      const spend = formGate(limits.upload, `e${u.id}`);
       const body = await readJson(req, 4096);
       const out = run(() => S.addStaffEvidence(db, u.id, body));
+      spend();
       const rank = S.getStaff(db, u.id)?.rank;
       postReview(db, cfg, "staff_evidence", out.id, fetchImpl);
       return out;
@@ -1019,6 +1056,61 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
       const out = await pollDiscordChannels(db, cfg, s, fetchImpl);
       return { ...out, channels: discordChannelsStatus(db, s) };
     },
+    // ----- Reportes con seguimiento (Helper en adelante) -----
+    "GET /api/mod/cases": async (req, url) => {
+      staffMember(req, "helper");
+      return R.listCases(db, { status: url.searchParams.get("status") || "open", q: url.searchParams.get("q") || "", offset: Number(url.searchParams.get("offset")) || 0 });
+    },
+    "GET /api/mod/case": async (req, url) => { staffMember(req, "helper"); return run(() => R.caseDetail(db, cfg, url.searchParams.get("id"))); },
+    "POST /api/mod/case": async (req) => {
+      checkOrigin(req);
+      const a = staffMember(req, "helper");
+      const b = await readJson(req, 8192);
+      const out = run(() => tx(db, () => R.caseAction(db, a, b)));
+      await R.syncCaseMessage(db, cfg, b.id, fetchImpl).catch(() => {});
+      return out;
+    },
+    "GET /api/mod/player": async (req, url) => { staffMember(req, "helper"); return run(() => R.playerFile(db, cfg, url.searchParams.get("q"))); },
+    "POST /api/mod/warning": async (req) => {
+      checkOrigin(req); const a = staffMember(req, "modjr"); const b = await readJson(req, 1024);
+      return run(() => R.warnPlayer(db, a, b));
+    },
+    // ----- Historial (todo lo enviado, con estado, búsqueda y páginas) -----
+    "GET /api/mod/history": async (req, url) => {
+      const a = staffMember(req, "helper");
+      const type = url.searchParams.get("type");
+      if (!type) return { types: historyTypes(a) };
+      return run(() => history(db, a, { type, status: url.searchParams.get("status") || "all", q: url.searchParams.get("q") || "", page: url.searchParams.get("page") }));
+    },
+    // ----- Invitaciones al staff por enlace -----
+    "GET /api/mod/invites": async (req) => {
+      const a = staffMember(req, "moderator");
+      return { invites: listInvites(db), canModerator: canInvite(a, "Moderator") };
+    },
+    "POST /api/mod/invites": async (req) => {
+      checkOrigin(req); const a = staffMember(req, "moderator"); const b = await readJson(req, 1024);
+      if (b.revoke) return run(() => revokeInvite(db, a, b.revoke));
+      return run(() => createInvite(db, cfg, a, b));
+    },
+    "GET /api/staff/invite": async (req, url) => {
+      const u = requireUser(req);
+      return run(() => peekInvite(db, url.searchParams.get("t"), u));
+    },
+    "POST /api/staff/invite/accept": async (req) => {
+      checkOrigin(req);
+      const u = requireUser(req);
+      const spend = formGate(limits.apply, `i${u.id}`);
+      const b = await readJson(req, 512);
+      const out = run(() => tx(db, () => acceptInvite(db, b.token, u)));
+      spend();
+      let discord = "manual";
+      if (out.job) {
+        const r = await runRoleJobs(db, cfg, [out.job], fetchImpl, log);
+        discord = botEnabled(cfg) ? (r[0]?.ok ? "ok" : r[0]?.notMember ? "pending_join" : "error") : "manual";
+        celebrate(out.job);
+      }
+      return { ok: true, rank: out.rank, from: out.from, discord };
+    },
     "GET /api/mod/reports": async (req, url) => { staffMember(req, "modjr"); return { reports: S.reportsList(db, url.searchParams.get("status") || "open") }; },
     "POST /api/mod/report": async (req) => { checkOrigin(req); const a = staffMember(req, "modjr"); const b = await readJson(req, 2048); return run(() => S.reviewReport(db, a, b)); },
     // Diagnóstico del bot de Discord: qué falta para poner roles (y si un usuario está en el servidor).
@@ -1040,12 +1132,15 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
 
     // ----- Moderación (moderadores y admin) -----
     "GET /api/mod/queue": async (req) => {
-      const a = staffMember(req, "modjr");
+      const a = staffMember(req, "helper");
       const mod = a.role === "admin" || a.role === "moderator";
       const empty = { applications: [], links: [], evidences: [], bonuses: [], specials: [] };
+      const rc = R.reportCounts(db);
+      // Helper: solo los reportes (es lo único de la cola que le toca).
+      if (a.role === "helper") return { actor: a, ...empty, staff: { reports: rc.open, reportsOnline: rc.online, reportsUnanswered: rc.unanswered } };
       // Conteos del staff para la barra lateral.
       const staffCounts = {
-        reports: db.prepare("SELECT COUNT(*) AS n FROM reports WHERE status = 'open'").get().n,
+        reports: rc.open, reportsOnline: rc.online, reportsUnanswered: rc.unanswered,
         evidence: S.staffEvidenceQueue(db, a).length,
         excuses: S.excuseQueue(db, a).length,
         applications: mod ? db.prepare("SELECT COUNT(*) AS n FROM staff_applications WHERE status IN ('pending','contacted')").get().n : 0,
@@ -1165,7 +1260,7 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
       if (out && out.status && out.body) send(res, out.status, out.body, out.headers);
       else send(res, 200, out);
     } catch (err) {
-      if (err instanceof HttpError) return send(res, err.status, err.field ? { error: err.code, field: err.field } : { error: err.code });
+      if (err instanceof HttpError) return send(res, err.status, { error: err.code, ...(err.field ? { field: err.field } : {}), ...(err.extra || {}) }, err.extra?.retryAfter ? { "retry-after": String(err.extra.retryAfter) } : {});
       log.error("[api]", err);
       send(res, 500, { error: "server_error" });
     }

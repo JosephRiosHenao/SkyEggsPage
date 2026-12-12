@@ -1,6 +1,7 @@
 // Inicio del panel (2026-11-23): avisos y tareas pendientes de cada persona ordenados por prioridad,
 // según su rol (Helper, Moderator Jr, Moderator, Admin), más accesos rápidos.
 // priority: 1 = urgente, 2 = importante, 3 = cuando puedas. page = sección del panel.
+import { reportCounts } from "./reports.js";
 import * as S from "./staff.js";
 import { modQueue } from "./creators.js";
 import { getStaffSettings } from "./staffSettings.js";
@@ -47,9 +48,13 @@ export function homeFeed(db, cfg, user, actor, now = Date.now()) {
   }
 
   // ----- Colas de revisión -----
+  if (r.helper) {
+    // Casos de reportes: urgentes si el reportado está conectado y nadie respondió.
+    const rc = reportCounts(db, now);
+    if (rc.online && rc.unanswered) add(1, "🟢", "Reportado conectado y sin respuesta", "Únete a su servidor desde el caso y verifica si es verdad.", "staff-reportes", rc.online);
+    if (rc.open) add(now - rc.oldest > 2 * HOUR || rc.critical ? 1 : 2, "🚨", "Casos de reportes abiertos", `${rc.critical ? `${rc.critical} de prioridad crítica · ` : ""}el más viejo es de hace ${Math.max(1, Math.round((now - rc.oldest) / HOUR))} h.`, "staff-reportes", rc.open);
+  }
   if (r.modjr) {
-    const open = db.prepare("SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM reports WHERE status = 'open'").get();
-    if (open.n) add(now - open.oldest > 2 * HOUR ? 1 : 2, "📣", "Reportes del juego sin atender", `El más viejo es de hace ${Math.max(1, Math.round((now - open.oldest) / HOUR))} h.`, "staff-reportes", open.n);
     const ev = S.staffEvidenceQueue(db, actor).length;
     if (ev) add(2, "🧾", "Tareas del staff por revisar", "Aprueba o rechaza las evidencias de rangos inferiores.", "staff-revision", ev);
     const ex = S.excuseQueue(db, actor);
@@ -89,7 +94,8 @@ export function homeFeed(db, cfg, user, actor, now = Date.now()) {
   const quick = [];
   const q = (label, page, icon) => quick.push({ label, page, icon });
   if (r.staffLinked) { q("Subir evidencia", "staff-tareas", "📸"); q("Presentar excusa", "staff-excusas", "📝"); q("Comandos y funciones", "staff-guia", "🛡️"); }
-  if (r.modjr) { q("Reportes", "staff-reportes", "📣"); q("Revisar tareas", "staff-revision", "🧾"); q("Equipo", "staff-equipo", "📈"); }
+  if (r.helper) q("Reportes", "staff-reportes", "🚨");
+  if (r.modjr) { q("Historial", "historial", "🗂️"); q("Revisar tareas", "staff-revision", "🧾"); q("Equipo", "staff-equipo", "📈"); }
   if (r.moderator) { q("Solicitudes de Helper", "staff-solicitudes", "🛟"); q("Creadores", "mod-creadores", "📊"); }
   if (r.admin) { q("Ajustes del staff", "admin-staff-ajustes", "⚙️"); q("Prueba tu suerte", "admin-suerte", "🥚"); q("Bot de Discord", "admin-discord", "🤖"); }
 

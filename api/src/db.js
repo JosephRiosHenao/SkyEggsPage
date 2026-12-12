@@ -469,6 +469,68 @@ export function openDb(path) {
       PRIMARY KEY (discord_id, program)
     );
   `);
+  // ---------- Reportes con seguimiento (2026-12-11) ----------
+  // Un caso por jugador reportado mientras esté abierto: los reportes de varias personas se acumulan.
+  // report_events es la trazabilidad completa (reportes, comentarios, opiniones, seguimiento, veredicto, avisos).
+  for (const [c, def] of [
+    ["case_id", "INTEGER"], ["category", "TEXT NOT NULL DEFAULT 'other'"], ["lang", "TEXT"], ["source", "TEXT NOT NULL DEFAULT 'command'"],
+    ["place_id", "INTEGER"], ["target_job", "TEXT"], ["credibility", "INTEGER"], ["verdict", "TEXT"], ["reward_id", "TEXT"],
+  ]) if (!cols("reports").includes(c)) db.exec(`ALTER TABLE reports ADD COLUMN ${c} ${def}`);
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS reports_case ON reports(case_id);
+    CREATE INDEX IF NOT EXISTS reports_reporter ON reports(reporter_id, created_at);
+    CREATE INDEX IF NOT EXISTS reports_target ON reports(target_id, created_at);
+    CREATE TABLE IF NOT EXISTS report_cases (
+      id INTEGER PRIMARY KEY,
+      target_id INTEGER NOT NULL, target_name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',     -- open | valid | invalid | inconclusive
+      category TEXT NOT NULL DEFAULT 'other',  -- la más grave de sus reportes
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_report_at INTEGER NOT NULL,
+      claimed_id TEXT, claimed_name TEXT, claimed_at INTEGER,
+      last_staff_at INTEGER,                   -- última acción de alguien del staff (comentario, seguimiento…)
+      verdict_by TEXT, verdict_id TEXT, verdict_at INTEGER, verdict_note TEXT, sanction TEXT,
+      channel_id TEXT, message_id TEXT,        -- mensaje del caso en Discord (se edita solo)
+      ping_message_id TEXT, last_ping_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS report_cases_status ON report_cases(status, updated_at);
+    CREATE INDEX IF NOT EXISTS report_cases_target ON report_cases(target_id, status);
+    CREATE TABLE IF NOT EXISTS report_events (
+      id INTEGER PRIMARY KEY,
+      case_id INTEGER NOT NULL, ts INTEGER NOT NULL,
+      actor_id TEXT, actor_name TEXT, actor_role TEXT,
+      kind TEXT NOT NULL,      -- report | comment | claim | release | follow | verdict | reopen | online | warning | reward | discord
+      stance TEXT,             -- confirm | dismiss (opinión de un Helper)
+      text TEXT, data TEXT
+    );
+    CREATE INDEX IF NOT EXISTS report_events_case ON report_events(case_id, ts);
+    CREATE TABLE IF NOT EXISTS report_warnings (
+      id INTEGER PRIMARY KEY,
+      user_id INTEGER NOT NULL, user_name TEXT,
+      case_id INTEGER, report_id INTEGER,
+      reason TEXT NOT NULL,
+      by_id TEXT, by_name TEXT, created_at INTEGER NOT NULL,
+      revoked_at INTEGER, revoked_by TEXT
+    );
+    CREATE INDEX IF NOT EXISTS report_warnings_user ON report_warnings(user_id, revoked_at);
+    -- Sesiones de juego de cada jugador (para ver a qué horas se conecta y en qué servidor).
+    CREATE TABLE IF NOT EXISTS player_sessions (
+      id INTEGER PRIMARY KEY,
+      user_id INTEGER NOT NULL, job_id TEXT NOT NULL, place_id INTEGER,
+      start_at INTEGER NOT NULL, end_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS player_sessions_user ON player_sessions(user_id, end_at);
+    CREATE INDEX IF NOT EXISTS player_sessions_end ON player_sessions(end_at);
+    -- Invitaciones al staff por enlace (solo se guarda el hash del token).
+    CREATE TABLE IF NOT EXISTS staff_invites (
+      id INTEGER PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      rank TEXT NOT NULL, note TEXT,
+      created_by TEXT NOT NULL, created_id TEXT NOT NULL, created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',   -- active | used | revoked | expired
+      used_by TEXT, used_name TEXT, used_at INTEGER, revoked_by TEXT, revoked_at INTEGER
+    );
+  `);
   return db;
 }
 

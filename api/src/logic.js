@@ -1,6 +1,7 @@
 // Reglas del sorteo, premios, códigos y métricas. Sin HTTP: así se puede probar directo.
 import { handleGameCreator } from "./lifecycle.js";
 import { handleGameStaff, recordPullHour } from "./staff.js";
+import { trackSession } from "./reports.js";
 import { randomInt, randomBytes } from "node:crypto";
 import { TIERS, PRIZE_TIERS } from "./config.js";
 import { tx } from "./db.js";
@@ -139,6 +140,8 @@ export function gamePull(db, cfg, body, now = Date.now()) {
     for (const p of players) {
       const prevSeen = seen.get(p.userId)?.last_seen || null;
       upsertGamePlayer(db, p, day, now);
+      // Horario de conexión y servidor actual (para los casos de reportes).
+      trackSession(db, p.userId, jobId, body?.placeId, now);
       handleGameStaff(db, cfg, p, prevSeen, now, jobId);
       // Creadores antiguos (aviso / quitar el rol) y nivel actual en el juego.
       if (p.creatorTier != null) handleGameCreator(db, cfg, p, now);

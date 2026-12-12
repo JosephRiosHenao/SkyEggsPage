@@ -79,3 +79,11 @@ No tocar otros contenedores ni la configuración de un Traefik existente sin con
 ```bash
 cd site && python3 -m http.server 8080   # los __SITE_URL__ quedan sin reemplazar, es normal
 ```
+
+## Reportes, historial, invitaciones y borradores (2026-12-11)
+
+- **Reportes con seguimiento** (`api/src/reports.js`): botón 🚩 del juego (`POST /api/game/report`, `ReportService` en el juego) y `;Report`. Un caso por jugador abierto (`report_cases`) con trazabilidad (`report_events`), credibilidad de reportantes (`report_warnings`), horario de conexión (`player_sessions`, lo llena `gamePull`) y «Unirme a su servidor». Helper opina/sigue; Moderator Jr+ da el veredicto. Válido → `rewards.kind='report'` pack `reward` (5 huevos al buzón); falso → pack `warning`. Discord: un mensaje por caso que se edita (`syncCaseMessage`) + aviso `report_online` si está conectado y sin respuesta (`sweepReportAlerts`, cada minuto). Las categorías tienen que coincidir con `ReportServiceConfig.Categories` del juego. Detalle: `contexto/juego/sistemas/reportes.md` del proyecto.
+- **Historial** (`api/src/history.js`, `GET /api/mod/history`): todo lo enviado con estado, búsqueda y páginas (panel → Staff → Historial).
+- **Invitaciones al staff** (`api/src/invites.js`): enlace `/creadores/panel/?invitacion=…` de un solo uso; el panel guarda el token en `localStorage` (`se-invite`) para después del login.
+- **Borradores**: todo `<form>` del panel guarda lo escrito en `localStorage` (`se-draft:<página>#<n>` o `data-draft-key`) y se borra al enviar bien (`act`). Para formularios nuevos no hay que hacer nada; para estado propio usar `keepDraft(form, clave, { get, set })`. Páginas `admin-*` no guardan borrador.
+- **Límites de formularios**: usar `formGate(limiter, clave)` y llamar a la función que devuelve solo cuando el envío salió bien. El 429 trae `retryAfter`.
