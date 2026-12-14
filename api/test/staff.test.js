@@ -260,6 +260,29 @@ test("excusas: quitan la falta y cancelan la salida; inicio con prioridades por 
   const wk = S.submitExcuse(db, c, "70001", { scope: "week", reason: "Exámenes finales toda la semana, vuelvo el lunes." }, now);
   S.reviewExcuse(db, c, mod, { id: wk.id, action: "approve" }, now);
   assert.equal(S.weekStatus(db, getStaffSettings(db, c), S.getStaff(db, "70001"), weekOf(now), now).met, true);
+  // Rangos claros: lunes a domingo y mes completo; días de ausencia dentro del periodo
+  assert.deepEqual(S.excuseRange("week", "2027-01-04"), { from: "2027-01-04", to: "2027-01-10" });
+  assert.deepEqual(S.excuseRange("month", "2027-02"), { from: "2027-02-01", to: "2027-02-28" });
+  const opts = S.excuseOptions(getStaffSettings(db, c), S.getStaff(db, "70001"), now);
+  assert.equal(opts.find((o) => o.key === "week:previous").from, "2026-12-28");
+  assert.throws(() => S.submitExcuse(db, c, "70001", { scope: "month", reason: "Viaje familiar sin internet a mitad de mes.", awayFrom: "2027-02-01", awayTo: "2027-02-03" }, now), /dates_outside/);
+  assert.throws(() => S.submitExcuse(db, c, "70001", { scope: "month", reason: "Viaje familiar sin internet a mitad de mes.", awayFrom: "2027-01-20", awayTo: "2027-01-12" }, now), /bad_dates/);
+  const mo = S.submitExcuse(db, c, "70001", { scope: "month", reason: "Viaje familiar sin internet a mitad de mes.", awayFrom: "2027-01-12", awayTo: "2027-01-20" }, now);
+  assert.deepEqual(mo.range, { from: "2027-01-01", to: "2027-01-31" });
+  // Quien la presentó la corrige mientras está pendiente; nadie más
+  S.editMyExcuse(db, "70001", { id: mo.id, reason: "Viaje familiar sin internet, vuelvo el 22.", awayFrom: "2027-01-12", awayTo: "2027-01-22" }, now);
+  assert.throws(() => S.editMyExcuse(db, "m1", { id: mo.id, reason: "No es mía pero la cambio igual." }, now), /not_found/);
+  // Ver todas: el Moderator ve las tres (aprobadas y pendientes); el Helper ninguna
+  assert.equal(S.allExcuses(db, mod).length, 3);
+  assert.equal(S.allExcuses(db, mod, { status: "pending" })[0].away_to, "2027-01-22");
+  assert.equal(S.allExcuses(db, actor("h", "helper", "Helper")).length, 0);
+  // Solo el Admin edita cualquiera; una aprobada no vuelve atrás
+  assert.throws(() => S.editExcuse(db, c, mod, { id: mo.id, reason: "x".repeat(20) }, now), /forbidden/);
+  const adm = actor("adm", "admin");
+  assert.throws(() => S.editExcuse(db, c, adm, { id: ex.id, status: "rejected", note: "No" }, now), /approved_locked/);
+  assert.throws(() => S.editExcuse(db, c, adm, { id: mo.id, scope: "week", period: "2027-01-05" }, now), /bad_period/);
+  assert.deepEqual(S.editExcuse(db, c, adm, { id: mo.id, scope: "week", period: "2027-01-11", awayFrom: "2027-01-12", awayTo: "2027-01-15", status: "approved" }, now).range, { from: "2027-01-11", to: "2027-01-17" });
+  assert.equal(S.allExcuses(db, adm, { scope: "week", status: "approved" }).length, 2);
 });
 
 test("2 meses sin cuotas obligatorias: baja un rango (no sale); ascenso por desempeño", () => {

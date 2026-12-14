@@ -3,7 +3,7 @@
 // reportes de jugadores e invitaciones. Con filtro por estado, búsqueda y páginas.
 // Quién ve qué: Moderator Jr ve lo del staff que revisa (excusas, tareas, reportes); Moderator y Admin ven todo.
 import { Fail, getDiscordUser } from "./creators.js";
-import { actorRankIdx } from "./staff.js";
+import { actorRankIdx, excuseRange } from "./staff.js";
 
 const clean = (v, max) => (typeof v === "string" ? v.normalize("NFKC").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "");
 const parse = (s, d) => { try { return JSON.parse(s); } catch { return d; } };
@@ -23,7 +23,7 @@ const TYPES = {
   excuses: {
     label: "Excusas del staff", min: 2, table: "staff_excuses t",
     text: ["t.reason", "t.review_note", "t.period"],
-    map: (r) => ({ scope: r.scope, period: r.period, reason: r.reason, url: r.url }),
+    map: (r) => ({ scope: r.scope, period: r.period, range: excuseRange(r.scope, r.period), awayFrom: r.away_from, awayTo: r.away_to, reason: r.reason, url: r.url }),
   },
   staff_evidence: {
     label: "Tareas del staff", min: 2, table: "staff_evidence t",
