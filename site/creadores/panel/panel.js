@@ -106,6 +106,26 @@
     cannot_relink_admin: "Una cuenta de admin no se re-vincula con enlace.",
     bad_user: "No pudimos leer tu cuenta de Discord. Inténtalo otra vez.",
   };
+  // Si Discord se queda en su propia pantalla de error (p. ej. «Debes verificar tu cuenta»: sesión de Discord sin
+  // verificar en ese navegador) nunca vuelve al callback. Marcamos el intento y, si la persona regresa sin sesión,
+  // le abrimos la ayuda en vez de pedirle que borre caché y cookies.
+  const LOGIN_TRY = "se-login-try";
+  const markLoginTry = () => { try { sessionStorage.setItem(LOGIN_TRY, String(Date.now())); } catch {} };
+  const takeLoginTry = () => {
+    try {
+      const at = Number(sessionStorage.getItem(LOGIN_TRY)) || 0;
+      sessionStorage.removeItem(LOGIN_TRY);
+      return at > 0 && Date.now() - at < 10 * 60_000;
+    } catch { return false; }
+  };
+  const showLoginHelp = () => {
+    document.getElementById("login-help").open = true;
+    flash("¿Discord no te dejó entrar? Abajo tienes cómo arreglarlo sin borrar nada.", "bad");
+  };
+  // Volver con «atrás» desde Discord puede restaurar la página de la caché sin pasar por init().
+  addEventListener("pageshow", (e) => {
+    if (e.persisted && !document.getElementById("view-login").hidden && takeLoginTry()) showLoginHelp();
+  });
 
   const el = (tag, attrs = {}, ...kids) => {
     const node = document.createElement(tag);
@@ -2916,12 +2936,17 @@
     }
     if (loginErr) flash(LOGIN_ERRORS[loginErr] || "No se pudo iniciar sesión.", "bad");
     else if (params.get("relink") === "ok") flash("✅ Tu Discord nuevo quedó vinculado. Conservas todo lo que tenías.", "ok");
+    const triedLogin = takeLoginTry();
     if (!me.user) {
       $("view-app").hidden = true; $("who").hidden = true; $("gate").hidden = true; $("view-login").hidden = false; $("contenido").prepend($("flash"));
       $("contenido").prepend($("flash"));
       document.body.classList.remove("is-app"); $("nav").replaceChildren(); $("page-title").textContent = "Panel";
-      $("login-btn").href = `/api/auth/discord/login?next=${encodeURIComponent("/creadores/panel/" + (location.hash || ""))}`;
+      const next = encodeURIComponent("/creadores/panel/" + (location.hash || ""));
+      $("login-btn").href = `/api/auth/discord/login?next=${next}`;
+      $("login-pick").href = `/api/auth/discord/login?pick=1&next=${next}`;
+      $("login-btn").onclick = $("login-pick").onclick = markLoginTry;
       if (!me.discord) flash(LOGIN_ERRORS.discord_off, "bad");
+      else if (triedLogin && !loginErr) showLoginHelp();
       else if (pendingInvite()) flash("✉️ Tienes una invitación al staff de Sky Eggs. Entra con Discord para aceptarla.", "ok");
       return;
     }

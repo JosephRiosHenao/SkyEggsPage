@@ -813,7 +813,9 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
       const state = randomBytes(24).toString("base64url");
       db.prepare("DELETE FROM oauth_states WHERE created_at < ?").run(Date.now() - 10 * 60_000);
       db.prepare("INSERT INTO oauth_states (state, next, created_at) VALUES (?, ?, ?)").run(state, next, Date.now());
-      return { redirect: authorizeUrl(cfg, state), headers: { "set-cookie": stateCookie(state, 600) } };
+      // ?pick=1: pantalla de Discord con "¿No eres tú?" para cambiar de cuenta (sesión de Discord equivocada o sin verificar).
+      const prompt = url.searchParams.get("pick") === "1" ? "consent" : "none";
+      return { redirect: authorizeUrl(cfg, state, prompt), headers: { "set-cookie": stateCookie(state, 600) } };
     },
     // Enlace privado de re-vinculación (lo genera el admin): lleva a Discord para elegir la cuenta NUEVA.
     "GET /api/auth/relink": async (req, url) => {
