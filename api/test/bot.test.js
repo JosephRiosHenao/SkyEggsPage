@@ -199,6 +199,32 @@ test("anuncio del video aprobado y botón de me gusta", async () => {
   assert.ok(!stats.data.embeds[0].fields.some((f) => /Rank/.test(f.name)));
 });
 
+test("anuncio de TikTok con su miniatura (tikwm) y sin ella si no responde", async () => {
+  const db = openDb(":memory:"); const c = cfg(); const net = fakeNet();
+  const cover = "https://p16-sign.tiktokcdn-us.com/obj/cover.jpeg?x-expires=1";
+  const fetchImpl = async (url, init) => String(url).startsWith("https://www.tikwm.com/api/?url=")
+    ? { ok: true, status: 200, json: async () => ({ code: 0, data: { origin_cover: cover } }) } : net.fetchImpl(url, init);
+  C.upsertDiscordUser(db, { id: "cre", username: "luna" }, { inGuild: true });
+  C.upsertDiscordUser(db, { id: "mod", username: "mod" }, { inGuild: true, moderator: true });
+  gamePull(db, c, { jobId: "j", players: [{ userId: 777, name: "LunaYT", displayName: "Luna", level: 30 }] });
+  const { id: appId } = C.submitApplication(db, "cre", { age13: true, robloxUserId: 777, about: "Hago videos de Sky Eggs cada semana!", platforms: [{ type: "TikTok", url: "https://www.tiktok.com/@luna" }] });
+  C.reviewApplication(db, { id: "mod", name: "@mod", role: "moderator" }, { id: appId, action: "approve" });
+  const today = new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10);
+  const add = (n) => C.addEvidence(db, "cre", { kind: "video", platform: "TikTok", url: `https://www.tiktok.com/@luna/video/771113494661367731${n}`, publishedOn: today, title: "Huevo" });
+  const ev = add(1);
+  C.reviewEvidence(db, { id: "mod", name: "@mod", role: "moderator" }, { id: ev.id, action: "approve", mode: "fixed", views: 900 });
+  assert.equal((await announceVideo(db, c, ev.id, fetchImpl, silent)).sent, true);
+  const image = () => JSON.parse(net.calls.filter((x) => x.method === "POST" && x.url.includes("/messages")).at(-1).body).embeds[0].image.url;
+  assert.equal(image(), cover);
+  const like = await handleVideoButton(db, c, { data: { custom_id: `vlike:${ev.id}` }, locale: "es-ES", member: { user: { id: "77" } }, message: { embeds: [{ image: { url: cover } }] } }, net.fetchImpl);
+  assert.equal(like.data.embeds[0].image.url, cover, "el me gusta conserva la miniatura");
+  // tikwm y oEmbed fallan (404 de fakeNet): imagen genérica, el anuncio igual sale.
+  const ev2 = add(2);
+  C.reviewEvidence(db, { id: "mod", name: "@mod", role: "moderator" }, { id: ev2.id, action: "approve", mode: "fixed", views: 900 });
+  assert.equal((await announceVideo(db, c, ev2.id, net.fetchImpl, silent)).sent, true);
+  assert.match(image(), /\/img\/og\.jpg$/);
+});
+
 test("HTTP: botones firmados, alerta desde el juego y catálogo de imágenes", async () => {
   const db = openDb(":memory:"); const c = cfg(); const net = fakeNet();
   const srv = createServer(createApp({ db, cfg: c, log: silent, fetchImpl: net.fetchImpl, probe: async () => ({ ok: false, error: "x" }) }));
