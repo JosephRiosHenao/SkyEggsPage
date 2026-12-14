@@ -469,6 +469,9 @@ export function openDb(path) {
       PRIMARY KEY (discord_id, program)
     );
   `);
+  // Excusas (2026-12-14): días exactos de ausencia (opcionales, dentro del periodo) y quién la editó.
+  for (const [c, def] of [["away_from", "TEXT"], ["away_to", "TEXT"], ["edited_by", "TEXT"], ["edited_at", "INTEGER"]])
+    if (!cols("staff_excuses").includes(c)) db.exec(`ALTER TABLE staff_excuses ADD COLUMN ${c} ${def}`);
   // ---------- Reportes con seguimiento (2026-12-11) ----------
   // Un caso por jugador reportado mientras esté abierto: los reportes de varias personas se acumulan.
   // report_events es la trazabilidad completa (reportes, comentarios, opiniones, seguimiento, veredicto, avisos).

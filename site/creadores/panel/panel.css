@@ -741,3 +741,12 @@ html[data-lang="en"]:not(.i18n-ready) body { visibility: hidden; }
 .sessions { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
 .sessions li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem .8rem; padding: .4rem .6rem; border-radius: 10px; background: var(--surface-2); font-size: .9rem; }
 .timeline { margin-left: .5rem; }
+
+/* Rango de fechas de las excusas: desde → hasta · días (2026-12-14) */
+.daterange { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .7rem; margin: .5rem 0; padding: .6rem .8rem; border: 2px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.daterange__label { flex-basis: 100%; font-weight: 800; font-size: .85rem; color: var(--text-secondary); }
+.daterange__day { display: flex; flex-direction: column; font-weight: 800; }
+.daterange__day small { font-weight: 700; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); }
+.daterange__arrow { font-size: 1.2rem; color: var(--text-secondary); }
+.daterange__days { margin-left: auto; padding: .15rem .55rem; border-radius: 999px; background: var(--surface-3); font-weight: 800; font-size: .85rem; }
+@media (max-width: 640px) { .daterange__arrow { display: none; } .daterange__day { flex-basis: 100%; } .daterange__days { margin-left: 0; } }

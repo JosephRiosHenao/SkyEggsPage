@@ -1014,6 +1014,15 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
       postReview(db, cfg, "staff_excuse", out.id, fetchImpl);
       return out;
     },
+    "POST /api/staff/excuse/edit": async (req) => {
+      checkOrigin(req);
+      const u = requireUser(req);
+      const spend = formGate(limits.apply, `xe${u.id}`);
+      const body = await readJson(req, 4096);
+      const out = run(() => S.editMyExcuse(db, u.id, body));
+      spend();
+      return out;
+    },
     "GET /api/staff/me": async (req) => { const u = requireUser(req); return S.myStaffState(db, cfg, u); },
     "POST /api/staff/apply": async (req) => {
       checkOrigin(req);
@@ -1076,6 +1085,12 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
       return { ok: true };
     },
     "GET /api/mod/staff/excuses": async (req) => { const a = staffMember(req, "modjr"); return { excuses: S.excuseQueue(db, a) }; },
+    "GET /api/mod/staff/excuses/all": async (req, url) => {
+      const a = staffMember(req, "modjr");
+      const p = url.searchParams;
+      return { excuses: S.allExcuses(db, a, { status: p.get("status"), scope: p.get("scope"), month: p.get("month"), q: p.get("q") }), canEdit: a.role === "admin" };
+    },
+    "POST /api/mod/staff/excuse/edit": async (req) => { checkOrigin(req); const a = requireAdmin(req); const b = await readJson(req, 4096); return run(() => tx(db, () => S.editExcuse(db, cfg, a, b))); },
     "POST /api/mod/staff/excuse": async (req) => { checkOrigin(req); const a = staffMember(req, "modjr"); const b = await readJson(req, 2048); return reviewActions.staff_excuse(a, b); },
     // Ajustes del staff (solo el Admin los cambia; el resto del staff puede verlos).
     "GET /api/mod/staff/settings": async (req) => {

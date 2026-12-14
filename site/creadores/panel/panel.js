@@ -79,6 +79,10 @@
     excuse_late: "Ya pasó el plazo para excusar el mes pasado.",
     reason_short: "Cuenta el motivo con un poco más de detalle (mínimo 15 letras).",
     excuse_limit: "Ya usaste todas las excusas aprobadas de este año.",
+    bad_dates: "Revisa los días de ausencia: pon las dos fechas y que «hasta» no vaya antes de «desde».",
+    dates_outside: "Los días de ausencia tienen que estar dentro de la semana o el mes de la excusa.",
+    bad_period: "Esa semana o ese mes no es válido.",
+    approved_locked: "Una excusa aprobada no puede volver a revisión ni rechazarse.",
     bad_settings: "Hay un valor fuera de rango en:",
     no_bot: "Falta configurar el bot de Discord (DISCORD_BOT_TOKEN).",
     bad_tier: "Ese rango no existe.",
@@ -230,7 +234,8 @@
         if (!(k in saved) || saved[k] == null) continue;
         if (f.type === "radio") f.checked = f.value === saved[k];
         else if (f.type === "checkbox") f.checked = saved[k] === true;
-        else if (!f.value || f.tagName === "SELECT") f.value = saved[k];
+        else if (f.tagName === "SELECT") { f.value = saved[k]; f.dispatchEvent(new Event("change")); }
+        else if (!f.value) f.value = saved[k];
       }
       if (extra && saved._extra !== undefined) { try { extra.set(saved._extra); } catch { /* estado viejo */ } }
       if (hasText(saved)) status.replaceChildren("💾 Recuperamos lo que habías escrito. ", el("button", { type: "button", class: "linkish", onclick: () => { draftStore.del(key); for (const f of draftFields(root)) { if (f.type === "radio" || f.type === "checkbox") f.checked = false; else if (f.tagName !== "SELECT") f.value = ""; } status.textContent = "Borrador borrado."; } }, "Empezar de cero"));
@@ -301,7 +306,7 @@
         ["mod-creadores", "Creadores y métricas", "📊"], ["mod-avisos", "Avisos al buzón", "📬"], ["mod-antiguos", "Creadores antiguos", "⏳"]] },
       { title: "Staff", show: isModJr(), items: [
         ["staff-reportes", "Reportes de jugadores", "🚨", st.reports], ["staff-revision", "Tareas por revisar", "🧾", st.evidence],
-        ["staff-excusas-revision", "Excusas por revisar", "📝", st.excuses],
+        ["staff-excusas-revision", "Excusas por revisar", "📝", st.excuses], ["staff-excusas-todas", "Todas las excusas", "📅"],
         ["staff-equipo", "Equipo y métricas", "📈"],
         isMod() && ["staff-solicitudes", "Solicitudes de Helper", "🛟", (st.applications || 0) + (st.links || 0)],
         isMod() && ["staff-ascensos", "Ascensos", "⬆️", st.promotions], isMod() && ["staff-invitar", "Invitar al staff", "✉️"], isMod() && ["staff-antiguos", "Staff antiguo", "⏳"],
@@ -642,6 +647,7 @@
     "staff-vincular": async (s) => staffLink(s),
     "staff-tareas": async (s) => staffTasks(s),
     "staff-excusas": async (s) => staffExcuses(s),
+    "staff-excusas-todas": modPage((b) => staffExcusesAll(b), "Todas las excusas con el rango exacto de fechas que cubren y los días de ausencia. Filtra por estado, tipo o mes. El Admin puede corregir cualquiera."),
     "staff-excusas-revision": modPage((b) => staffExcuseReview(b), "Excusas de rangos inferiores. Si apruebas la de un mes que ya cerró sin cumplir, se le quita esa falta (y la salida, si estaba pendiente)."),
     "admin-staff-ajustes": async (s) => adminStaffSettings(s),
     "staff-guia": async (s) => staffGuide(s),
@@ -908,7 +914,8 @@
       add("Sobre mí", it.about); add("Correo", it.email);
       if (it.platforms?.length) add("Redes", el("span", {}, ...it.platforms.map((p) => el("span", {}, link(p.url, `${p.type} (${n(p.followers)})`), " "))));
       if (it.sampleUrl) add("Video de ejemplo", link(it.sampleUrl, it.sampleUrl));
-      if (it.scope) add("Periodo", it.scope === "week" ? `Semana del ${it.period}` : `Mes ${it.period}`);
+      if (it.scope) add("Periodo", it.range ? rangeBox(it.range.from, it.range.to, it.scope === "week" ? "Semana" : "Mes") : it.period);
+      if (it.awayFrom) add("Días de ausencia", rangeBox(it.awayFrom, it.awayTo));
       add("Motivo", it.reason);
       if (it.task) add("Tarea", `${it.task} · ${it.month} · pidió ${it.amount}${it.approved != null ? ` · aprobado ${it.approved}` : ""}`);
       add("Nota", it.note);
@@ -2434,34 +2441,121 @@
   }
 
   // ---------- Excusas ----------
+  // Las fechas llegan como "AAAA-MM-DD" (hora de Colombia): se arman en local para que no se corran un día.
+  const ymd = (d) => { const [y, m, dd] = d.split("-").map(Number); return new Date(y, m - 1, dd); };
+  const ymdKey = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+  const xLocale = () => (window.SE?.lang === "en" ? "en-US" : "es-CO");
+  const tr = (es, en) => (window.SE?.t ? window.SE.t(es, en) : es);
+  const dayText = (d) => ymd(d).toLocaleDateString(xLocale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const dayFull = (d) => { const t = dayText(d); return t[0].toUpperCase() + t.slice(1); };
+  const daySpan = (from, to) => Math.round((ymd(to) - ymd(from)) / 86_400_000) + 1;
+  const monthName = (m) => ymd(`${m}-01`).toLocaleDateString(xLocale(), { month: "long", year: "numeric" });
+  const awayOf = (x) => [x.awayFrom ?? x.away_from ?? null, x.awayTo ?? x.away_to ?? null];
+  const excuseTitle = (x) => (x.scope === "week"
+    ? tr(`Semana del ${dayText(x.range.from)}`, `Week of ${dayText(x.range.from)}`)
+    : tr(`Mes de ${monthName(x.period)}`, `Month of ${monthName(x.period)}`));
+  // Rango grande y claro: desde → hasta · N días.
+  const rangeBox = (from, to, label) => el("div", { class: "daterange" },
+    label ? el("span", { class: "daterange__label" }, label) : null,
+    el("span", { class: "daterange__day" }, el("small", {}, tr("Desde", "From")), dayFull(from)),
+    el("span", { class: "daterange__arrow", "aria-hidden": "true" }, "→"),
+    el("span", { class: "daterange__day" }, el("small", {}, tr("Hasta", "To")), dayFull(to)),
+    el("span", { class: "daterange__days" }, tr(`${daySpan(from, to)} día(s)`, `${daySpan(from, to)} day(s)`)));
+  const X_STATUS = { pending: "En revisión", approved: "Aprobada", rejected: "Rechazada" };
+  // Ficha de una excusa: periodo que cubre, días de ausencia, motivo, prueba y revisión.
+  const excuseDetail = (x, extra = []) => {
+    const [af, at] = awayOf(x);
+    const rows = [];
+    const add = (k, v) => { if (v != null && v !== "") rows.push(el("div", { class: "kv" }, el("dt", {}, k), el("dd", {}, v))); };
+    add(tr("Cubre", "Covers"), rangeBox(x.range.from, x.range.to, x.scope === "week" ? tr("Semana completa", "Whole week") : tr("Mes completo", "Whole month")));
+    add(tr("Días de ausencia", "Days away"), af ? rangeBox(af, at) : el("span", { class: "muted" }, tr("No indicó días exactos", "No exact days given")));
+    add(tr("Motivo", "Reason"), x.reason);
+    if (x.url) add(tr("Prueba", "Proof"), link(x.url, tr("Ver prueba", "View proof")));
+    add(tr("Enviada", "Sent"), when(x.createdAt ?? x.created_at));
+    const by = x.reviewedBy ?? x.reviewed_by, note = x.reviewNote ?? x.review_note;
+    if (by || note) add(tr("Respuesta", "Response"), `${by ? `${by}: ` : ""}${note || ""}`);
+    const ed = x.editedAt ?? x.edited_at;
+    if (ed) add(tr("Editada", "Edited"), `${x.edited_by ? `${x.edited_by} · ` : ""}${when(ed)}`);
+    for (const [k, v] of extra) add(k, v);
+    return el("dl", { class: "kvs" }, ...rows);
+  };
+  // Dos fechas opcionales limitadas al periodo (min/max) y con aviso si van al revés.
+  const awayInputs = (range, from = "", to = "") => {
+    const a = el("input", { type: "date", name: "awayFrom", value: from || "", min: range.from, max: range.to });
+    const b = el("input", { type: "date", name: "awayTo", value: to || "", min: range.from, max: range.to });
+    a.addEventListener("change", () => { if (a.value && (!b.value || b.value < a.value)) b.value = a.value; b.min = a.value || range.from; });
+    const setRange = (r) => { for (const i of [a, b]) { i.min = r.from; i.max = r.to; if (i.value && (i.value < r.from || i.value > r.to)) i.value = ""; } };
+    const row = el("div", { class: "row" }, el("label", {}, tr("Ausente desde (opcional)", "Away from (optional)"), a), el("label", {}, tr("Ausente hasta (opcional)", "Away until (optional)"), b));
+    const check = () => {
+      if (!a.value && !b.value) return true;
+      if (!a.value || !b.value) { flash(tr("Pon las dos fechas de ausencia o déjalas vacías.", "Fill in both away dates or leave them empty."), "bad"); return false; }
+      if (b.value < a.value) { flash(tr("La fecha «hasta» va antes de «desde».", "The “until” date is before “from”."), "bad"); return false; }
+      return true;
+    };
+    return { row, a, b, setRange, check };
+  };
+
   async function staffExcuses(s) {
     const st = await api("/api/staff/me");
     if (!st.current) return s.replaceChildren(el("div", { class: "notice" }, "Todavía no tienes un rango de staff activo."));
     const r = st.excuseRules;
+    const opts = st.excuseOptions;
+    const short = (d) => ymd(d).toLocaleDateString(xLocale(), { weekday: "short", day: "numeric", month: "short" });
+    const kind = el("select", { name: "kind" }, ...opts.map((o) => el("option", { value: o.key, disabled: !o.open, selected: o.key === "month:previous" ? Boolean(st.removalDueAt) && o.open : false },
+      `${tr(o.label, { "Esta semana": "This week", "La semana pasada": "Last week", "Este mes": "This month", "El mes pasado": "Last month" }[o.label])} (${short(o.from)} → ${short(o.to)})${o.open ? "" : tr(" · plazo vencido", " · deadline passed")}`)));
+    const preview = el("div");
+    const away = awayInputs(opts[0]);
+    const paintPreview = () => {
+      if (!kind.value || kind.selectedOptions[0]?.disabled) kind.value = opts.find((x) => x.open).key;
+      const o = opts.find((x) => x.key === kind.value);
+      away.setRange(o);
+      preview.replaceChildren(...[rangeBox(o.from, o.to, tr("Esta excusa cubre", "This excuse covers")),
+        o.until ? el("p", { class: "small muted" }, tr(`Puedes pedirla hasta el ${new Date(o.until).toLocaleDateString(xLocale(), { dateStyle: "long" })}.`, `You can request it until ${new Date(o.until).toLocaleDateString(xLocale(), { dateStyle: "long" })}.`)) : null].filter(Boolean));
+    };
+    kind.addEventListener("change", paintPreview);
+    paintPreview();
     const form = el("form", { class: "form" },
-      el("div", { class: "row" },
-        el("label", {}, "¿Qué no vas a poder (o no pudiste) cumplir?", el("select", { name: "kind" },
-          el("option", { value: "week:current" }, "Esta semana (cuota semanal)"), el("option", { value: "week:previous" }, "La semana pasada"),
-          el("option", { value: "month:current" }, "Este mes (todas las tareas)"), el("option", { value: "month:previous", selected: Boolean(st.removalDueAt) }, "El mes pasado")))),
+      el("div", { class: "row" }, el("label", {}, "¿Qué no vas a poder (o no pudiste) cumplir?", kind)),
+      preview,
+      el("p", { class: "small muted" }, tr("Si solo faltas unos días, márcalos: así quien revisa sabe exactamente cuándo no estás.", "If you're only away a few days, mark them so the reviewer knows exactly when you're out.")),
+      away.row,
       el("label", {}, "Motivo", el("textarea", { name: "reason", required: true, maxlength: "800", rows: "3", placeholder: "Ej.: exámenes finales, viaje sin internet, enfermedad…" })),
       el("label", {}, "Prueba o enlace (opcional)", el("input", { name: "url", type: "url", placeholder: "https://…" })),
       el("div", { class: "form-actions" }, el("button", { class: "btn btn--yolk", type: "submit" }, "Enviar excusa")));
     form.addEventListener("submit", (e) => {
       e.preventDefault();
+      if (!away.check()) return;
       const f = new FormData(form);
       const [scope, which] = String(f.get("kind")).split(":");
-      act(e.submitter, () => api("/api/staff/excuse", { scope, which, reason: f.get("reason"), url: f.get("url") }), "Excusa enviada. Un rango superior la revisará.", () => show("staff-excusas"));
+      act(e.submitter, () => api("/api/staff/excuse", { scope, which, reason: f.get("reason"), url: f.get("url"), awayFrom: f.get("awayFrom"), awayTo: f.get("awayTo") }), "Excusa enviada. Un rango superior la revisará.", () => show("staff-excusas"));
     });
-    const ST = { pending: "En revisión", approved: "Aprobada", rejected: "Rechazada" };
+    // Mis excusas: tarjetas con el rango claro; las que siguen en revisión se pueden corregir.
+    const mine = st.excuses.map((x) => {
+      const box = el("div");
+      const edit = (editBtn) => {
+        editBtn.hidden = true;
+        const [af, at] = awayOf(x);
+        const aw = awayInputs(x.range, af, at);
+        const reason = el("textarea", { required: true, maxlength: "800", rows: "3" }); reason.value = x.reason;
+        const url = el("input", { type: "url", placeholder: "https://…", value: x.url || "" });
+        box.replaceChildren(el("div", { class: "form" }, aw.row, el("label", {}, tr("Motivo", "Reason"), reason), el("label", {}, tr("Prueba o enlace (opcional)", "Proof or link (optional)"), url),
+          el("div", { class: "form-actions" },
+            btn(tr("Guardar cambios", "Save changes"), "btn--yolk", (b) => { if (aw.check()) act(b, () => api("/api/staff/excuse/edit", { id: x.id, reason: reason.value, url: url.value, awayFrom: aw.a.value, awayTo: aw.b.value }), tr("Excusa actualizada.", "Excuse updated."), () => show("staff-excusas")); }),
+            btn(tr("Cancelar", "Cancel"), "btn--white", () => { editBtn.hidden = false; box.replaceChildren(excuseDetail(x)); }))));
+      };
+      box.append(excuseDetail(x));
+      return el("article", { class: "item" },
+        el("div", { class: "item__head" }, el("span", { class: "item__title" }, `📝 ${excuseTitle(x)}`), pill(x.status, X_STATUS[x.status])),
+        box,
+        x.status === "pending" ? el("div", { class: "item__actions" }, btn(tr("Editar", "Edit"), "btn--white", edit)) : null);
+    });
     s.replaceChildren(...[
       st.removalDueAt ? el("div", { class: "notice notice--bad" }, `Sales del staff el ${new Date(st.removalDueAt).toLocaleDateString("es-CO", { dateStyle: "long" })} si no te aprueban una excusa del mes pasado. Mientras esté en revisión no se aplica.`) : null,
       el("div", { class: "box" }, el("h2", {}, "Presentar una excusa"),
         el("p", { class: "muted" }, `Si una semana o un mes no puedes cumplir, cuéntalo aquí. Si la aprueban, esa semana cuenta como cumplida o ese mes no suma falta, y mantienes tu rango. Tienes ${r.days} días después del cierre de mes para excusar el mes pasado. Excusas aprobadas este año: ${r.usedThisYear} de ${r.maxPerYear}.`), form),
-      el("div", { class: "box" }, el("h2", {}, "Mis excusas"), st.excuses.length ? el("table", { class: "tbl" },
-        el("thead", {}, el("tr", {}, ...["Enviada", "Periodo", "Motivo", "Estado", "Respuesta"].map((x) => el("th", {}, x)))),
-        el("tbody", {}, ...st.excuses.map((x) => el("tr", {}, el("td", {}, when(x.createdAt)), el("td", {}, x.scope === "week" ? `Semana del ${x.period.split("-").reverse().join("/")}` : `Mes ${x.period}`),
-          el("td", { class: "small" }, x.reason), el("td", {}, pill(x.status, ST[x.status])), el("td", { class: "small" }, x.reviewNote ? `${x.reviewedBy}: ${x.reviewNote}` : x.reviewedBy || "")))))
-        : empty("No has presentado excusas."))].filter(Boolean));
+      el("div", { class: "box" }, el("h2", {}, "Mis excusas"),
+        el("p", { class: "small muted" }, tr("Mientras una excusa está en revisión puedes corregir el motivo, la prueba y los días.", "While an excuse is under review you can fix the reason, proof and days.")),
+        mine.length ? el("div", { class: "list" }, ...mine) : empty("No has presentado excusas."))].filter(Boolean));
   }
 
   async function staffExcuseReview(body) {
@@ -2469,14 +2563,94 @@
     body.replaceChildren(excuses.length ? el("div", { class: "list" }, ...excuses.map((x) => {
       const note = noteInput("Respuesta (obligatoria si rechazas)");
       return el("article", { class: `item${x.removal_due_at ? " item--urgent" : ""}` },
-        el("div", { class: "item__head" }, el("span", { class: "item__title" }, `📝 ${userLine(x.user)}`), rankPill(x.rank)),
-        el("p", { class: "item__meta" }, `${x.scope === "week" ? `Semana del ${x.period.split("-").reverse().join("/")}` : `Mes ${x.period}`} · ${when(x.created_at)} · ${x.strikes} mes(es) sin cumplir`,
+        el("div", { class: "item__head" }, el("span", { class: "item__title" }, `📝 ${userLine(x.user)} · ${excuseTitle(x)}`), rankPill(x.rank)),
+        el("p", { class: "item__meta" }, `${x.strikes} mes(es) sin cumplir`,
           x.removal_due_at ? el("strong", {}, ` · sale del staff el ${new Date(x.removal_due_at).toLocaleDateString("es-CO")} si se rechaza`) : ""),
-        el("p", {}, x.reason), x.url ? el("p", {}, link(x.url, "Ver prueba")) : null,
+        excuseDetail(x),
         el("div", { class: "item__actions" }, note,
           btn("Aprobar", "btn--green", (b) => act(b, () => api("/api/mod/staff/excuse", { id: x.id, action: "approve", note: note.value }), "Excusa aprobada: mantiene su rango.", refreshMod)),
           btn("Rechazar", "btn--red", (b) => { if (!note.value.trim()) return flash("Escribe el motivo en la respuesta.", "bad"); act(b, () => api("/api/mod/staff/excuse", { id: x.id, action: "reject", note: note.value }), "Excusa rechazada.", refreshMod); })));
     })) : empty("No hay excusas por revisar."));
+  }
+
+  // Todas las excusas (cualquier estado). Moderator Jr+ ve las de rangos inferiores; el Admin, todas y las edita.
+  async function staffExcusesAll(body) {
+    const status = el("select", { "aria-label": "Estado" }, el("option", { value: "" }, "Todos los estados"), ...Object.entries(X_STATUS).map(([k, v]) => el("option", { value: k }, v)));
+    const scope = el("select", { "aria-label": "Tipo" }, el("option", { value: "" }, "Semanas y meses"), el("option", { value: "week" }, "Solo semanas"), el("option", { value: "month" }, "Solo meses"));
+    const month = el("input", { type: "month", "aria-label": "Mes" });
+    const q = el("input", { type: "search", placeholder: "Buscar por nombre, motivo o fecha…", "aria-label": "Buscar" });
+    const list = el("div");
+    const editor = (x, slot, editBtn) => {
+      editBtn.hidden = true;
+      const sc = el("select", {}, el("option", { value: "week", selected: x.scope === "week" }, "Semana"), el("option", { value: "month", selected: x.scope === "month" }, "Mes"));
+      const wk = el("input", { type: "date", value: x.scope === "week" ? x.period : "" });
+      const mo = el("input", { type: "month", value: x.scope === "month" ? x.period : x.period.slice(0, 7) });
+      const [af, at] = awayOf(x);
+      const aw = awayInputs(x.range, af, at);
+      const reason = el("textarea", { maxlength: "800", rows: "3" }); reason.value = x.reason;
+      const url = el("input", { type: "url", value: x.url || "", placeholder: "https://…" });
+      const st = el("select", {}, ...Object.entries(X_STATUS).map(([k, v]) => el("option", { value: k, selected: k === x.status, disabled: x.status === "approved" && k !== "approved" }, v)));
+      const note = el("input", { class: "wide", maxlength: "500", value: x.review_note || "", placeholder: "Respuesta (obligatoria si queda rechazada)" });
+      const preview = el("div");
+      // La semana siempre empieza en lunes: cualquier día elegido se lleva al lunes de esa semana.
+      const period = () => {
+        if (sc.value === "month") return mo.value;
+        if (!wk.value) return "";
+        const d = ymd(wk.value); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+        return ymdKey(d);
+      };
+      const range = () => {
+        const p = period();
+        if (!p) return null;
+        if (sc.value === "week") { const d = ymd(p); d.setDate(d.getDate() + 6); return { from: p, to: ymdKey(d) }; }
+        const end = new Date(Number(p.slice(0, 4)), Number(p.slice(5, 7)), 0);
+        return { from: `${p}-01`, to: ymdKey(end) };
+      };
+      const paint = () => {
+        wk.hidden = sc.value !== "week"; mo.hidden = sc.value !== "month";
+        const r = range();
+        if (r) aw.setRange(r);
+        preview.replaceChildren(r ? rangeBox(r.from, r.to, "Cubrirá") : el("p", { class: "small muted" }, "Elige la semana o el mes."));
+      };
+      for (const i of [sc, wk, mo]) i.addEventListener("change", paint);
+      paint();
+      slot.replaceChildren(el("div", { class: "form" },
+        el("div", { class: "row" }, el("label", {}, "Tipo", sc), el("label", {}, "Semana (cualquier día; se usa su lunes) / mes", wk, mo)),
+        preview, aw.row,
+        el("label", {}, "Motivo", reason), el("label", {}, "Prueba o enlace", url),
+        el("div", { class: "row" }, el("label", {}, "Estado", st), el("label", {}, "Respuesta", note)),
+        x.status === "approved" ? el("p", { class: "small muted" }, "Ya está aprobada: no puede volver atrás. Si la pasas a otro periodo, se le quita la falta de ese periodo también.") : null,
+        el("div", { class: "form-actions" },
+          btn("Guardar cambios", "btn--yolk", (b) => {
+            if (!aw.check()) return;
+            if (!period()) return flash("Elige la semana o el mes.", "bad");
+            act(b, () => api("/api/mod/staff/excuse/edit", { id: x.id, scope: sc.value, period: period(), awayFrom: aw.a.value, awayTo: aw.b.value, reason: reason.value, url: url.value, status: st.value, note: note.value }), "Excusa actualizada.", paintList);
+          }),
+          btn("Cancelar", "btn--white", () => { editBtn.hidden = false; slot.replaceChildren(excuseDetail(x)); }))));
+    };
+    async function paintList() {
+      list.replaceChildren(el("div", { class: "skeleton" }));
+      const qs = new URLSearchParams({ status: status.value, scope: scope.value, month: month.value, q: q.value.trim() });
+      const d = await api(`/api/mod/staff/excuses/all?${qs}`);
+      const count = (k) => d.excuses.filter((x) => x.status === k).length;
+      list.replaceChildren(...(d.excuses.length ? [
+        el("p", { class: "small muted" }, `${n(d.excuses.length)} excusa(s) · ${count("pending")} en revisión · ${count("approved")} aprobadas · ${count("rejected")} rechazadas`),
+        ...d.excuses.map((x) => {
+          const slot = el("div");
+          slot.append(excuseDetail(x, [["Rango", rankPill(x.rank)]]));
+          const [af, at] = awayOf(x);
+          return el("details", { class: "item hist" },
+            el("summary", {}, el("span", { class: "item__title" }, `#${x.id} · ${userLine(x.user)} · ${excuseTitle(x)}`), " ", pill(x.status, X_STATUS[x.status]),
+              el("span", { class: "small muted" }, ` ${x.range.from.split("-").reverse().join("/")} → ${x.range.to.split("-").reverse().join("/")}${af ? ` · ausente ${af.split("-").reverse().join("/")} → ${at.split("-").reverse().join("/")}` : ""}`)),
+            slot,
+            d.canEdit ? el("div", { class: "item__actions" }, btn("Editar", "btn--white", (b) => editor(x, slot, b))) : null);
+        })] : [empty("No hay excusas con esos filtros.")]));
+    }
+    let t = null;
+    for (const i of [status, scope, month]) i.addEventListener("change", paintList);
+    q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(paintList, 300); });
+    body.replaceChildren(el("div", { class: "row" }, status, scope, month, q), list);
+    await paintList();
   }
 
   // ---------- Ajustes del staff (Admin) ----------

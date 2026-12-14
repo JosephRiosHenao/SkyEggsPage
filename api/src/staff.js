@@ -550,39 +550,131 @@ export function evaluateStaff(db, cfg, now = Date.now()) {
 // ---------- Excusas ----------
 // Semana: la actual o la anterior (lunes AAAA-MM-DD). Mes: el actual o el anterior mientras no
 // pasen excuseDays desde el cierre (o mientras tenga una salida pendiente).
+// Cada excusa lleva su rango de fechas (del lunes al domingo, o del 1 al último día del mes) y,
+// opcional, los días exactos de ausencia dentro de ese rango.
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const noonMs = (d) => Date.parse(`${d}T12:00:00-05:00`);
+const realDate = (d) => DATE_RE.test(d || "") && !Number.isNaN(noonMs(d)) && dayKey(noonMs(d)) === d;
+export function excuseRange(scope, period) {
+  if (scope === "week") return { from: period, to: dayKey(weekStartMs(weekOf(noonMs(period)) + 1) - 1) };
+  return { from: dayKey(monthStartMs(period)), to: dayKey(monthStartMs(nextMonth(period)) - 1) };
+}
+// Periodo válido escrito a mano (lo usa el Admin al editar): lunes real o mes AAAA-MM.
+function checkPeriod(scope, period) {
+  if (scope === "week") {
+    if (!realDate(period) || dayKey(weekStartMs(weekOf(noonMs(period)))) !== period) throw new Fail("bad_period");
+  } else if (scope === "month") {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period || "")) throw new Fail("bad_period");
+  } else throw new Fail("bad_scope");
+  return period;
+}
+// Días de ausencia: los dos o ninguno, en orden y dentro del periodo.
+function awayDays(body, range) {
+  const from = clean(body?.awayFrom, 10), to = clean(body?.awayTo, 10);
+  if (!from && !to) return { from: null, to: null };
+  if (!realDate(from) || !realDate(to) || from > to) throw new Fail("bad_dates");
+  if (from < range.from || to > range.to) throw new Fail("dates_outside");
+  return { from, to };
+}
+// Opciones del formulario con su rango exacto y si todavía se pueden pedir.
+export function excuseOptions(settings, s, now = Date.now()) {
+  const w = weekOf(now), m = monthOf(now);
+  const limit = monthStartMs(m) + (settings.rules.graceDays + settings.rules.excuseDays) * DAY;
+  const prevOpen = now <= limit || Boolean(s?.removal_due_at && s.eval_month === prevMonth(m));
+  const opt = (key, scope, period, label, open = true, until = null) => ({ key, scope, period, label, ...excuseRange(scope, period), open, until });
+  return [
+    opt("week:current", "week", dayKey(weekStartMs(w)), "Esta semana"),
+    opt("week:previous", "week", dayKey(weekStartMs(w - 1)), "La semana pasada"),
+    opt("month:current", "month", m, "Este mes"),
+    opt("month:previous", "month", prevMonth(m), "El mes pasado", prevOpen, now <= limit ? limit : null),
+  ];
+}
+
 export function submitExcuse(db, cfg, discordId, body, now = Date.now()) {
   const settings = getStaffSettings(db, cfg);
   const s = getStaff(db, discordId);
   if (!activeStaff(s)) throw new Fail("not_staff", 403);
   const scope = body?.scope === "week" ? "week" : body?.scope === "month" ? "month" : null;
   if (!scope) throw new Fail("bad_scope");
-  let period;
-  if (scope === "week") {
-    const w = weekOf(now) - (body?.which === "previous" ? 1 : 0);
-    period = dayKey(weekStartMs(w));
-  } else {
-    const m = monthOf(now);
-    if (body?.which === "previous") {
-      const limit = monthStartMs(m) + (settings.rules.graceDays + settings.rules.excuseDays) * DAY;
-      if (now > limit && !(s.removal_due_at && s.eval_month === prevMonth(m))) throw new Fail("excuse_late");
-      period = prevMonth(m);
-    } else period = m;
-  }
+  const o = excuseOptions(settings, s, now).find((x) => x.key === `${scope}:${body?.which === "previous" ? "previous" : "current"}`);
+  if (!o.open) throw new Fail("excuse_late");
+  const period = o.period;
   const reason = clean(body?.reason, 800);
   if (reason.length < 15) throw new Fail("reason_short");
+  const away = awayDays(body, o);
   if (db.prepare("SELECT 1 FROM staff_excuses WHERE discord_id = ? AND scope = ? AND period = ? AND status IN ('pending','approved')").get(s.discord_id, scope, period)) throw new Fail("already_pending");
   const year = dayKey(now).slice(0, 4);
   const used = db.prepare("SELECT COUNT(*) AS n FROM staff_excuses WHERE discord_id = ? AND status = 'approved' AND substr(period, 1, 4) = ?").get(s.discord_id, year).n;
   if (used >= settings.rules.maxExcusesPerYear) throw new Fail("excuse_limit");
-  const info = db.prepare("INSERT INTO staff_excuses (discord_id, scope, period, reason, url, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(s.discord_id, scope, period, reason, httpUrl(body?.url) || null, now);
-  return { ok: true, id: Number(info.lastInsertRowid), scope, period };
+  const info = db.prepare("INSERT INTO staff_excuses (discord_id, scope, period, reason, url, away_from, away_to, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(s.discord_id, scope, period, reason, httpUrl(body?.url) || null, away.from, away.to, now);
+  return { ok: true, id: Number(info.lastInsertRowid), scope, period, range: { from: o.from, to: o.to } };
 }
 
+// Quien la presentó puede corregirla mientras sigue en revisión (motivo, prueba y días de ausencia).
+export function editMyExcuse(db, discordId, body, now = Date.now()) {
+  const x = db.prepare("SELECT * FROM staff_excuses WHERE id = ?").get(Number(body?.id));
+  if (!x || x.discord_id !== String(discordId)) throw new Fail("not_found", 404);
+  if (x.status !== "pending") throw new Fail("already_reviewed");
+  const reason = clean(body?.reason, 800);
+  if (reason.length < 15) throw new Fail("reason_short");
+  const away = awayDays(body, excuseRange(x.scope, x.period));
+  db.prepare("UPDATE staff_excuses SET reason = ?, url = ?, away_from = ?, away_to = ?, edited_by = ?, edited_at = ? WHERE id = ?")
+    .run(reason, httpUrl(body?.url) || null, away.from, away.to, nameOf(db, discordId), now, x.id);
+  return { ok: true };
+}
+
+const withRange = (x) => ({ ...x, range: excuseRange(x.scope, x.period) });
 export function excuseQueue(db, actor) {
   return db.prepare("SELECT x.*, s.rank, s.strikes, s.removal_due_at FROM staff_excuses x JOIN staff s ON s.discord_id = x.discord_id WHERE x.status = 'pending' ORDER BY s.removal_due_at IS NULL, x.id").all()
     .filter((x) => actorRankIdx(actor) > rankIndex(x.rank) && x.discord_id !== String(actor.id))
-    .map((x) => ({ ...x, user: getDiscordUser(db, x.discord_id) }));
+    .map((x) => ({ ...withRange(x), user: getDiscordUser(db, x.discord_id) }));
+}
+
+// Todas las excusas (cualquier estado) de los rangos que el actor puede revisar; el Admin ve todas.
+// Filtros: status, scope, month (AAAA-MM: las de ese mes o de sus semanas), q (nombre, motivo o periodo).
+export function allExcuses(db, actor, f = {}) {
+  const where = [], args = [];
+  if (["pending", "approved", "rejected"].includes(f.status)) { where.push("x.status = ?"); args.push(f.status); }
+  if (f.scope === "week" || f.scope === "month") { where.push("x.scope = ?"); args.push(f.scope); }
+  if (/^\d{4}-\d{2}$/.test(f.month || "")) { where.push("substr(x.period, 1, 7) = ?"); args.push(f.month); }
+  const rows = db.prepare(`SELECT x.*, s.rank, s.strikes, s.removal_due_at, s.roblox_name FROM staff_excuses x LEFT JOIN staff s ON s.discord_id = x.discord_id
+    ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY x.id DESC LIMIT 1000`).all(...args);
+  const admin = actor.role === "admin";
+  const q = clean(f.q, 60).toLowerCase();
+  return rows.filter((x) => admin || (actorRankIdx(actor) > rankIndex(x.rank) && x.discord_id !== String(actor.id)))
+    .map((x) => ({ ...withRange(x), user: getDiscordUser(db, x.discord_id) }))
+    .filter((x) => !q || [x.reason, x.period, x.roblox_name, x.user?.username, x.user?.globalName, x.discord_id].some((v) => String(v || "").toLowerCase().includes(q)))
+    .slice(0, 300);
+}
+
+// Efectos de aprobar una excusa: quita la falta del mes (o lo recalcula si era una semana) y cancela
+// la salida pendiente si ya no llega al tope.
+function applyApproval(db, settings, x, owner) {
+  // Mes ya cerrado con falta: se quita esa falta (y con ella la salida pendiente si baja del tope).
+  if (x.scope === "month") {
+    const r = db.prepare("SELECT * FROM staff_month_results WHERE discord_id = ? AND month = ?").get(x.discord_id, x.period);
+    if (r && r.strike) {
+      db.prepare("UPDATE staff_month_results SET strike = 0, excused = 1 WHERE discord_id = ? AND month = ?").run(x.discord_id, x.period);
+      db.prepare("UPDATE staff SET strikes = MAX(0, strikes - 1) WHERE discord_id = ?").run(x.discord_id);
+    }
+  }
+  // Semana excusada en un mes ya cerrado: se vuelve a calcular ese mes.
+  if (x.scope === "week") {
+    const month = x.period.slice(0, 7);
+    const r = db.prepare("SELECT * FROM staff_month_results WHERE discord_id = ? AND month = ?").get(x.discord_id, month);
+    if (r && r.strike && owner) {
+      if (taskProgress(db, owner, month, settings).complete) {
+        db.prepare("UPDATE staff_month_results SET strike = 0, complete = 1 WHERE discord_id = ? AND month = ?").run(x.discord_id, month);
+        db.prepare("UPDATE staff SET strikes = MAX(0, strikes - 1) WHERE discord_id = ?").run(x.discord_id);
+      }
+    }
+  }
+  // Si ya no llega al tope de faltas, la salida pendiente se cancela.
+  const after = getStaff(db, x.discord_id);
+  if (after?.removal_due_at && (settings.rules.failMonthsToRemove === 0 || after.strikes < settings.rules.failMonthsToRemove)) {
+    db.prepare("UPDATE staff SET removal_due_at = NULL WHERE discord_id = ?").run(x.discord_id);
+  }
 }
 
 export function reviewExcuse(db, cfg, actor, body, now = Date.now()) {
@@ -599,33 +691,46 @@ export function reviewExcuse(db, cfg, actor, body, now = Date.now()) {
     db.prepare("UPDATE staff_excuses SET status = 'rejected', reviewed_by = ?, reviewed_id = ?, reviewed_at = ?, review_note = ? WHERE id = ?").run(actor.name, String(actor.id), now, note, x.id);
   } else if (body?.action === "approve") {
     db.prepare("UPDATE staff_excuses SET status = 'approved', reviewed_by = ?, reviewed_id = ?, reviewed_at = ?, review_note = ? WHERE id = ?").run(actor.name, String(actor.id), now, note, x.id);
-    // Mes ya cerrado con falta: se quita esa falta (y con ella la salida pendiente si baja del tope).
-    if (x.scope === "month") {
-      const r = db.prepare("SELECT * FROM staff_month_results WHERE discord_id = ? AND month = ?").get(x.discord_id, x.period);
-      if (r && r.strike) {
-        db.prepare("UPDATE staff_month_results SET strike = 0, excused = 1 WHERE discord_id = ? AND month = ?").run(x.discord_id, x.period);
-        db.prepare("UPDATE staff SET strikes = MAX(0, strikes - 1) WHERE discord_id = ?").run(x.discord_id);
-      }
-    }
-    // Semana excusada en un mes ya cerrado: se vuelve a calcular ese mes.
-    if (x.scope === "week") {
-      const month = x.period.slice(0, 7);
-      const r = db.prepare("SELECT * FROM staff_month_results WHERE discord_id = ? AND month = ?").get(x.discord_id, month);
-      if (r && r.strike && owner) {
-        if (taskProgress(db, owner, month, settings).complete) {
-          db.prepare("UPDATE staff_month_results SET strike = 0, complete = 1 WHERE discord_id = ? AND month = ?").run(x.discord_id, month);
-          db.prepare("UPDATE staff SET strikes = MAX(0, strikes - 1) WHERE discord_id = ?").run(x.discord_id);
-        }
-      }
-    }
-    // Si ya no llega al tope de faltas, la salida pendiente se cancela.
-    const after = getStaff(db, x.discord_id);
-    if (after.removal_due_at && (settings.rules.failMonthsToRemove === 0 || after.strikes < settings.rules.failMonthsToRemove)) {
-      db.prepare("UPDATE staff SET removal_due_at = NULL WHERE discord_id = ?").run(x.discord_id);
-    }
+    applyApproval(db, settings, x, owner);
   } else throw new Fail("bad_action");
   audit(db, actor, `excuse.${body.action}`, nameOf(db, x.discord_id), { id: x.id, [x.scope === "week" ? "semana" : "mes"]: x.period, note });
   return { ok: true };
+}
+
+// El Admin corrige cualquier excusa: tipo y periodo, días de ausencia, motivo, prueba, respuesta y estado.
+// Una aprobada no puede volver atrás (ya quitó faltas); una pendiente o rechazada sí puede aprobarse aquí.
+export function editExcuse(db, cfg, actor, body, now = Date.now()) {
+  if (actor.role !== "admin") throw new Fail("forbidden", 403);
+  const settings = getStaffSettings(db, cfg);
+  const x = db.prepare("SELECT * FROM staff_excuses WHERE id = ?").get(Number(body?.id));
+  if (!x) throw new Fail("not_found", 404);
+  const scope = body?.scope ?? x.scope;
+  const period = checkPeriod(scope, clean(body?.period ?? x.period, 10));
+  const reason = clean(body?.reason ?? x.reason, 800);
+  if (reason.length < 15) throw new Fail("reason_short");
+  const keepAway = body?.awayFrom === undefined && body?.awayTo === undefined;
+  const away = awayDays(keepAway ? { awayFrom: x.away_from || "", awayTo: x.away_to || "" } : body, excuseRange(scope, period));
+  const status = body?.status ?? x.status;
+  if (!["pending", "approved", "rejected"].includes(status)) throw new Fail("bad_action");
+  if (x.status === "approved" && status !== "approved") throw new Fail("approved_locked");
+  const note = body?.note === undefined ? x.review_note : clean(body.note, 500) || null;
+  if (status === "rejected" && !note) throw new Fail("note_required");
+  const moved = scope !== x.scope || period !== x.period;
+  if (status !== "rejected" && db.prepare("SELECT 1 FROM staff_excuses WHERE discord_id = ? AND scope = ? AND period = ? AND status IN ('pending','approved') AND id != ?").get(x.discord_id, scope, period, x.id)) throw new Fail("already_pending");
+  const url = body?.url === undefined ? x.url : httpUrl(body.url) || null;
+  const reviewed = status !== x.status;
+  db.prepare(`UPDATE staff_excuses SET scope = ?, period = ?, reason = ?, url = ?, away_from = ?, away_to = ?, status = ?, review_note = ?, edited_by = ?, edited_at = ?
+    ${reviewed ? ", reviewed_by = ?, reviewed_id = ?, reviewed_at = ?" : ""} WHERE id = ?`)
+    .run(scope, period, reason, url, away.from, away.to, status, note, actor.name, now, ...(reviewed ? [actor.name, String(actor.id), now] : []), x.id);
+  // Aprobada ahora, o aprobada que pasa a otro periodo: se aplican los efectos al periodo nuevo.
+  if (status === "approved" && (reviewed || moved)) applyApproval(db, settings, { ...x, scope, period }, getStaff(db, x.discord_id));
+  const diff = {};
+  if (moved) diff.periodo = `${x.scope}:${x.period} → ${scope}:${period}`;
+  if (away.from !== x.away_from || away.to !== x.away_to) diff.ausencia = away.from ? `${away.from} a ${away.to}` : "sin días";
+  if (reason !== x.reason) diff.motivo = "editado";
+  if (reviewed) diff.estado = `${x.status} → ${status}`;
+  audit(db, actor, "excuse.edit", nameOf(db, x.discord_id), { id: x.id, ...diff, note });
+  return { ok: true, range: excuseRange(scope, period) };
 }
 
 // ---------- Ascensos: requisitos ----------
@@ -699,7 +804,9 @@ export function myStaffState(db, cfg, user, now = Date.now()) {
     week: weekStatus(db, settings, s, weekOf(now), now),
     promotion: promotionStatus(db, settings, s, now),
     removalDueAt: s.removal_due_at || null,
-    excuses: db.prepare("SELECT id, scope, period, reason, status, review_note AS reviewNote, reviewed_by AS reviewedBy, created_at AS createdAt FROM staff_excuses WHERE discord_id = ? ORDER BY id DESC LIMIT 20").all(s.discord_id),
+    excuses: db.prepare("SELECT id, scope, period, reason, url, away_from AS awayFrom, away_to AS awayTo, status, review_note AS reviewNote, reviewed_by AS reviewedBy, reviewed_at AS reviewedAt, edited_at AS editedAt, created_at AS createdAt FROM staff_excuses WHERE discord_id = ? ORDER BY id DESC LIMIT 100").all(s.discord_id)
+      .map((x) => ({ ...x, range: excuseRange(x.scope, x.period) })),
+    excuseOptions: excuseOptions(settings, s, now),
     excuseRules: { days: settings.rules.excuseDays, maxPerYear: settings.rules.maxExcusesPerYear, usedThisYear: db.prepare("SELECT COUNT(*) AS n FROM staff_excuses WHERE discord_id = ? AND status = 'approved' AND substr(period, 1, 4) = ?").get(s.discord_id, dayKey(now).slice(0, 4)).n },
     evidences: db.prepare("SELECT id, task, month, amount, approved, url, file, note, status, review_note AS reviewNote, created_at AS createdAt FROM staff_evidence WHERE discord_id = ? ORDER BY id DESC LIMIT 40").all(s.discord_id),
     promotions: db.prepare("SELECT id, from_rank AS fromRank, to_rank AS toRank, status, reason, review_note AS note, created_at AS createdAt FROM staff_promotions WHERE discord_id = ? ORDER BY id DESC LIMIT 10").all(s.discord_id),
