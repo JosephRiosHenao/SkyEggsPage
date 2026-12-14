@@ -381,11 +381,12 @@ test("TikTok: si TikTok bloquea al servidor (10231), lee las vistas de tikwm", a
   const blocked = `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({ __DEFAULT_SCOPE__: { "webapp.video-detail": { statusCode: 10231 } } })}</script>`;
   const { impl, calls } = fakeFetch({
     "https://www.tiktok.com/@pochi_dev/video/7711134946613677319": { body: blocked },
-    "https://www.tikwm.com/api/": { body: { code: 0, msg: "success", data: { play_count: 18484, create_time: 1795388523, title: "Sky Eggs", author: { unique_id: "pochi_dev", nickname: "PochiDev" } } } },
+    "https://www.tikwm.com/api/": { body: { code: 0, msg: "success", data: { play_count: 18484, create_time: 1795388523, title: "Sky Eggs", cover: "https://p16-sign.tiktokcdn-us.com/cover.jpeg", author: { unique_id: "pochi_dev", nickname: "PochiDev" } } } },
   });
   const r = await probeViews(cfg(), "https://www.tiktok.com/@pochi_dev/video/7711134946613677319?is_from_webapp=1", impl);
   assert.equal(r.ok, true);
   assert.equal(r.views, 18484);
+  assert.equal(r.meta.thumbnail, "https://p16-sign.tiktokcdn-us.com/cover.jpeg");
   assert.equal(r.meta.channel, "PochiDev");
   assert.equal(r.meta.channelUrl, "https://www.tiktok.com/@pochi_dev");
   assert.equal(r.meta.uploadDate, "2026-11-22");

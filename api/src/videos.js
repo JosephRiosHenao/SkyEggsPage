@@ -3,7 +3,7 @@
 // solas, botones de enlace (ver video, jugar, perfil, ser creador) y botones para todos los miembros:
 // ❤️ Me gusta (contador), 📊 Más de este creador (respuesta privada) y 🔔 Avisos de videos (rol opcional).
 import { avatars } from "./roblox.js";
-import { youtubeId } from "./views.js";
+import { youtubeId, tiktokThumbnail } from "./views.js";
 import { sendMessage, editMessage, deleteMessage, interactionsEnabled, linkButton, actionButton, row, ephemeral, short, safe, isSnowflake, langOf, toggleRole, REPLY } from "./bot.js";
 import { botEnabled } from "./discord.js";
 
@@ -23,16 +23,18 @@ function videoData(db, evidenceId) {
   return { e, c, d, meta, likes };
 }
 
-function thumbnailOf(cfg, e, meta) {
+function thumbnailOf(cfg, e, meta, fresh) {
   const yt = youtubeId(e.url);
   if (yt) return `https://i.ytimg.com/vi/${yt}/hqdefault.jpg`;
+  if (fresh) return fresh;
   if (meta.thumbnail) return meta.thumbnail;
   return `${cfg.siteUrl}/img/og.jpg`;
 }
 
 // Mensaje público compacto (en inglés: Discord no deja mostrar un texto distinto a cada persona).
 // Creador con su foto, título del video, una línea con red · vistas · fecha y la miniatura grande.
-export function buildVideoMessage(cfg, data, avatarUrl) {
+// `thumb`: portada recién pedida (TikTok, cuyas URLs vencen); si falta se usa la guardada.
+export function buildVideoMessage(cfg, data, avatarUrl, thumb = null) {
   const { e, c, d, meta, likes } = data;
   const plat = PLATFORM[e.platform] || PLATFORM.Otra;
   const name = safe(c?.roblox_display || c?.roblox_name || d?.global_name || d?.username || "Creator", 40);
@@ -44,7 +46,7 @@ export function buildVideoMessage(cfg, data, avatarUrl) {
     url: e.url,
     description: [`${plat.emoji} ${e.platform}`, `👀 **${short(e.views)}** views`, Number.isFinite(published) ? `<t:${Math.floor(published / 1000)}:R>` : null].filter(Boolean).join(" · "),
     color: plat.color,
-    image: { url: thumbnailOf(cfg, e, meta) },
+    image: { url: thumbnailOf(cfg, e, meta, thumb) },
     footer: { text: "Sky Eggs · Creators" },
   };
   const buttons = [linkButton(e.kind === "live" ? "Watch live" : "Watch", e.url, "▶️")];
@@ -68,7 +70,7 @@ export async function announceVideo(db, cfg, evidenceId, fetchImpl = fetch, log 
     if (data.c?.roblox_user_id) {
       try { avatarUrl = (await avatars([data.c.roblox_user_id], { fetchImpl, timeoutMs: cfg.robloxTimeoutMs })).get(data.c.roblox_user_id) || null; } catch { /* sin foto */ }
     }
-    const payload = buildVideoMessage(cfg, data, avatarUrl);
+    const payload = buildVideoMessage(cfg, data, avatarUrl, await tiktokThumbnail(data.e.url, fetchImpl));
     const ping = isSnowflake(cfg.discord.videoPingRole) ? cfg.discord.videoPingRole : null;
     if (ping) payload.content = `<@&${ping}> 🎬 New Sky Eggs ${data.e.kind === "live" ? "livestream" : "video"}!`;
     payload.allowed_mentions = { parse: [], roles: ping ? [ping] : [] };
@@ -106,7 +108,7 @@ export async function refreshVideoMessage(db, cfg, evidenceId, fetchImpl = fetch
     if (!force && grew < Math.max(100, prev * 0.1)) return { ok: false, reason: "sin cambio" };
     let avatarUrl = null;
     if (data.c?.roblox_user_id) { try { avatarUrl = (await avatars([data.c.roblox_user_id], { fetchImpl, timeoutMs: cfg.robloxTimeoutMs })).get(data.c.roblox_user_id) || null; } catch { /* sin foto */ } }
-    const r = await editMessage(cfg, data.e.announce_channel, data.e.announce_msg, buildVideoMessage(cfg, data, avatarUrl), { fetchImpl });
+    const r = await editMessage(cfg, data.e.announce_channel, data.e.announce_msg, buildVideoMessage(cfg, data, avatarUrl, await tiktokThumbnail(data.e.url, fetchImpl)), { fetchImpl });
     if (r.ok) db.prepare("UPDATE evidences SET announce_views = ? WHERE id = ?").run(data.e.views, data.e.id);
     return { ok: r.ok };
   } catch { return { ok: false }; }
@@ -155,7 +157,8 @@ export async function handleVideoButton(db, cfg, interaction, fetchImpl = fetch)
     // Se actualiza el contador del botón en el mismo mensaje; la confirmación llega aparte (privada).
     const fresh = videoData(db, data.e.id);
     const avatarUrl = interaction.message?.embeds?.[0]?.thumbnail?.url || null;
-    const msg = buildVideoMessage(cfg, fresh, avatarUrl);
+    // Reusa la miniatura que ya muestra el mensaje (no se pide otra en cada clic).
+    const msg = buildVideoMessage(cfg, fresh, avatarUrl, interaction.message?.embeds?.[0]?.image?.url || null);
     return { type: REPLY.UPDATE, data: { embeds: msg.embeds, components: msg.components }, followup: had ? t.unliked : t.liked };
   }
   if (action === "vstats") {

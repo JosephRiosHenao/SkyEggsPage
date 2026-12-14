@@ -217,16 +217,35 @@ export function tiktokFromPage(html) {
   if (!item || (detail.statusCode && detail.statusCode !== 0)) return null;
   const views = Number(item.stats?.playCount ?? item.statsV2?.playCount);
   if (!Number.isFinite(views)) return null;
-  return tiktokJson(views, item.createTime, item.author?.uniqueId, item.author?.nickname, item.desc);
+  return tiktokJson(views, item.createTime, item.author?.uniqueId, item.author?.nickname, item.desc, item.video?.originCover || item.video?.cover);
 }
 
-function tiktokJson(views, createTime, handle, nickname, desc) {
+function tiktokJson(views, createTime, handle, nickname, desc, cover) {
   const t = Number(createTime);
   const date = Number.isFinite(t) && t > 0 ? new Date(t * 1000 - 5 * 3_600_000).toISOString().slice(0, 10).replace(/-/g, "") : null;
   return {
     view_count: views, title: typeof desc === "string" ? desc : null, uploader: nickname || handle || null,
     channel_url: handle ? `https://www.tiktok.com/@${handle}` : null, upload_date: date,
+    thumbnail: typeof cover === "string" ? cover : null,
   };
+}
+
+// Portada actual de un TikTok. Las URLs de portada de TikTok vencen en ~1 día, así que el anuncio de
+// Discord la pide de nuevo al publicar o editar. tikwm primero (el oEmbed de TikTok dejó de traer
+// thumbnail_url en 2026-12) y oEmbed de respaldo. null si no se pudo.
+export async function tiktokThumbnail(url, fetchImpl = fetch) {
+  if (trackableSite(url) !== "tiktok") return null;
+  const get = async (api, pick, ms) => {
+    try {
+      const res = await fetchImpl(`${api}${encodeURIComponent(url)}`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(ms) });
+      if (!res.ok) return null;
+      const v = pick(await res.json().catch(() => null));
+      return typeof v === "string" && /^https:\/\//.test(v) ? v.slice(0, 600) : null;
+    } catch { return null; }
+  };
+  // tikwm suele tardar ~8 s.
+  return (await get("https://www.tikwm.com/api/?url=", (j) => j?.code === 0 && (j.data?.origin_cover || j.data?.cover), 20_000))
+    || get("https://www.tiktok.com/oembed?url=", (j) => j?.thumbnail_url, 8_000);
 }
 
 async function tiktokPage(cfg, url, fetchImpl) {
@@ -250,7 +269,8 @@ async function tikwm(cfg, url, fetchImpl) {
   }
   const views = Number(d.play_count);
   if (!Number.isFinite(views)) return { ok: false, error: "TikTok no muestra las vistas" };
-  return { ok: true, json: tiktokJson(views, d.create_time, d.author?.unique_id, d.author?.nickname, d.title) };
+  const cover = [d.origin_cover, d.cover].find((x) => typeof x === "string" && x);
+  return { ok: true, json: tiktokJson(views, d.create_time, d.author?.unique_id, d.author?.nickname, d.title, cover && cover.startsWith("/") ? `https://www.tikwm.com${cover}` : cover) };
 }
 
 async function probeTikTok(cfg, url, fetchImpl) {
