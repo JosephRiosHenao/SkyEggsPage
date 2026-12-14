@@ -55,6 +55,15 @@
           <p class="muted">Con tu cuenta de Discord vemos tu rol en el servidor de Sky Eggs: aspirante, creador, staff o admin.</p>
           <p class="mt"><a class="btn btn--discord btn--lg" id="login-btn" href="/api/auth/discord/login?next=/creadores/panel/">Entrar con Discord</a></p>
           <p class="small muted mt">Solo leemos tu nombre, tu foto y tus roles en nuestro servidor.</p>
+          <details class="small muted mt login-help" id="login-help">
+            <summary>¿Discord te da un error o entra con otra cuenta?</summary>
+            <p>Si Discord dice «Debes verificar tu cuenta», en este navegador tienes abierta una cuenta de Discord sin verificar (a veces es otra cuenta tuya). Prueba en este orden:</p>
+            <ol>
+              <li><a id="login-pick" href="/api/auth/discord/login?pick=1&amp;next=/creadores/panel/">Entrar eligiendo la cuenta de Discord</a> (toca «¿No eres tú?» para cambiarla).</li>
+              <li>Abre <a href="https://discord.com/app" target="_blank" rel="noopener">discord.com</a> en este navegador, verifica el correo de esa cuenta o cierra su sesión, y vuelve aquí.</li>
+              <li>Entra desde una pestaña de incógnito.</li>
+            </ol>
+          </details>
         </section>
 
         <!-- Requisitos para usar el panel: estar en el servidor de Discord y tener la cuenta de Roblox vinculada -->

@@ -285,6 +285,14 @@ test("HTTP: sin Discord configurado el login avisa y no rompe", async () => {
   srv.close();
 });
 
+test("HTTP: login normal con prompt=none y ?pick=1 deja elegir cuenta (prompt=consent)", async () => {
+  await withServer(async (base) => {
+    const prompt = async (q) => new URL((await fetch(`${base}/api/auth/discord/login${q}`, { redirect: "manual" })).headers.get("location")).searchParams.get("prompt");
+    assert.equal(await prompt("?next=/creadores/panel/"), "none");
+    assert.equal(await prompt("?pick=1&next=/creadores/panel/"), "consent");
+  });
+});
+
 
 // ---------- Vistas automáticas ----------
 import { trackableSite, probeViews } from "../src/views.js";

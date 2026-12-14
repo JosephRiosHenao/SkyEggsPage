@@ -8,6 +8,12 @@ window.SE && window.SE.addDict({
   "Entra con Discord": "Sign in with Discord",
   "Con tu cuenta de Discord vemos tu rol en el servidor de Sky Eggs: aspirante, creador, staff o admin.": "With your Discord account we see your role in the Sky Eggs server: applicant, creator, staff or admin.",
   "Entrar con Discord": "Sign in with Discord", "Solo leemos tu nombre, tu foto y tus roles en nuestro servidor.": "We only read your name, picture and roles in our server.",
+  "¿Discord te da un error o entra con otra cuenta?": "Does Discord show an error or sign in with another account?",
+  "Si Discord dice «Debes verificar tu cuenta», en este navegador tienes abierta una cuenta de Discord sin verificar (a veces es otra cuenta tuya). Prueba en este orden:": "If Discord says \"You need to verify your account\", this browser is signed in to an unverified Discord account (sometimes another account of yours). Try these in order:",
+  "Entrar eligiendo la cuenta de Discord": "Sign in choosing your Discord account", "(toca «¿No eres tú?» para cambiarla).": "(tap \"Not you?\" to switch it).",
+  "Abre": "Open", "en este navegador, verifica el correo de esa cuenta o cierra su sesión, y vuelve aquí.": "in this browser, verify that account's email or log out of it, and come back here.",
+  "Entra desde una pestaña de incógnito.": "Sign in from an incognito tab.",
+  "¿Discord no te dejó entrar? Abajo tienes cómo arreglarlo sin borrar nada.": "Discord didn't let you in? See below how to fix it without clearing anything.",
   "Pasos para entrar al panel": "Steps to enter the panel", "Servidor": "Server",
   "Únete al Discord de Sky Eggs": "Join the Sky Eggs Discord",
   "Para usar el panel tienes que estar en nuestro servidor de Discord: ahí vemos si eres aspirante, creador, staff o admin. Si ya te aprobaron, tu rol se pone solo al entrar.":
