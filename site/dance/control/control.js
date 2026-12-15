@@ -8,7 +8,6 @@
   const TT_STATE = { off: ["Sin conectar", "bad"], connecting: ["Conectando…", "warn"], live: ["En vivo", "ok"], offline: ["No está en vivo", "warn"], error: ["Error", "bad"] };
   let S = null;            // último estado
   let built = false;
-  let preview = null;      // música en esta página (opcional)
   const ui = {};
   const catalog = { byName: new Map(), byId: new Map(), list: [] };
   const giftSyncers = [];
@@ -25,9 +24,10 @@
   }
 
   async function api(path, body, raw) {
-    const init = body === undefined ? {} : raw
-      ? { method: "POST", headers: { "content-type": raw.type }, body: raw }
-      : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+    // Archivo (raw) primero: la subida de la canción no lleva cuerpo JSON.
+    const init = raw
+      ? { method: "POST", headers: { "content-type": raw.type || "audio/mpeg" }, body: raw }
+      : body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
     const res = await fetch(path, { credentials: "same-origin", ...init });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(data.error || "error"), { status: res.status });
@@ -91,6 +91,20 @@
         if (r.ok) { ui.addName.value = ""; ui.addNick.value = ""; }
         return r.ok ? r : { ok: false, error: ({ invalid: "ese usuario no existe en Roblox", taken: "ya está en la fila o bailando", already_in: "ya está", bad_username: "usuario no válido", queue_full: "la fila está llena" })[r.reason || r.error] || r.reason || r.error };
       }, "Agregado"))),
+      // Varios a la vez (para llenar la fila y probar): uno por línea, o separados por comas o espacios.
+      ui.bulk = el("textarea", { class: "input", rows: "3", placeholder: "Varios usuarios de Roblox: uno por línea, o separados por comas" }),
+      el("div", { class: "row" }, btn("➕ Agregar todos a la fila", "btn--go", (b) => act(b, async () => {
+        const names = [...new Set(ui.bulk.value.split(/[\s,;]+/).map((x) => x.trim().replace(/^@/, "")).filter(Boolean))].slice(0, 50);
+        if (!names.length) return { ok: false, error: "escribe al menos un usuario" };
+        const res = { ok: 0, bad: [] };
+        for (const name of names) {
+          const r = await api("/api/mod/dance/action", { action: "addUser", name }).catch((e) => ({ ok: false, reason: e.message }));
+          if (r.ok) res.ok++; else res.bad.push(`${name} (${({ invalid: "no existe", taken: "ya está", already_in: "ya está", bad_username: "no válido", queue_full: "fila llena" })[r.reason || r.error] || r.reason || r.error})`);
+        }
+        ui.bulk.value = res.bad.map((x) => x.split(" (")[0]).join("\n");
+        flash(`Agregados: ${res.ok}${res.bad.length ? ` · No se pudo: ${res.bad.join(", ")}` : ""}`, res.bad.length ? "warn" : "ok");
+        return { ok: true };
+      }))),
       el("p", { class: "muted" }, "En la fila: ↑ sube 1 puesto, ⤒ lo pasa al inicio, ✕ lo quita."));
     const stage = box("💃 Escenario", ui.stage, ui.dj, el("div", { class: "row" }, btn("🎧 Reiniciar DJ (borra donaciones)", "btn--small", (b) => confirm("¿Borrar el total de donaciones? El DJ vuelve a ser el dueño.") && action("resetDj", {}, "DJ reiniciado")(b))));
     const queue = box("📋 Fila", ui.queue, el("div", { class: "row" }, btn("Vaciar fila", "btn--small btn--red", (b) => confirm("¿Vaciar toda la fila?") && action("clearQueue", {}, "Fila vacía")(b))));
@@ -168,11 +182,15 @@
       field("Volumen de la música", ui.volume),
       field("Volumen de los efectos (regalos, anuncios, cuenta atrás)", ui.sfxVolume = input({ type: "range", min: "0", max: "1", step: "0.05", value: String(st.sfxVolume ?? 0.7) }), "Los efectos suenan en la pantalla de audio, a la vez que cada animación."),
       field("Ajuste fino de sincronía (ms)", ui.offset, "Si la música va antes que el baile, súbelo; si va después, bájalo. Normalmente 0."),
-      el("label", { class: "check" }, ui.previewOn, " Escuchar también aquí (solo para probar)"));
+      el("label", { class: "check check--big" }, ui.previewOn, " 🔊 Sonar música y efectos desde esta página"),
+      el("p", { class: "muted" }, "Úsalo si TikTok LIVE Studio captura el audio de tu PC (o si la pantalla de audio no suena): deja esta pestaña abierta y marcada. No la uses a la vez que la pantalla de audio del live, o sonará doble."),
+      ui.soundBox = el("div", { class: "soundbox" }));
+    // Carga la misma pantalla de audio del live dentro del control (música + efectos sincronizados).
     ui.previewOn.addEventListener("change", () => {
-      if (ui.previewOn.checked && !preview) preview = musicPlayer();
-      if (preview) { preview.mute(!ui.previewOn.checked); if (ui.previewOn.checked) preview.unlock(); }
-      if (S) syncPreview(S);
+      if (ui.previewOn.checked) {
+        const frame = el("iframe", { src: `/dance/?k=${S.settings.overlayKey}&view=audio`, allow: "autoplay", title: "Audio del live", class: "soundframe" });
+        ui.soundBox.replaceChildren(frame);
+      } else ui.soundBox.replaceChildren();
     });
 
     // Ronda
@@ -269,6 +287,13 @@
     ui.ttState.textContent = tt[0]; ui.ttState.className = `pill pill--${tt[1]}`;
     ui.ttDetail.textContent = [s.tiktokStatus?.detail, s.tiktok.viewers ? `👀 ${s.tiktok.viewers}` : ""].filter(Boolean).join(" · ");
 
+    // Anti-AFK: Roblox saca a los 20 min sin tocar su ventana; el juego te reconecta solo a los 14.
+    const idle = s.gameIdle || { sec: 0, rejoinAt: 840 };
+    const idleMin = Math.floor(idle.sec / 60);
+    const leftMin = Math.max(0, Math.ceil((idle.rejoinAt - idle.sec) / 60));
+    if (!ui.idleWarn) { ui.idleWarn = el("div", { class: "note note--warn idle" }); document.querySelector(".bar").after(ui.idleWarn); }
+    ui.idleWarn.hidden = idle.sec < 300;
+    ui.idleWarn.textContent = `⚠️ Llevas ${idleMin} min sin tocar la ventana de Roblox. Haz un clic en ella para que no te reconecte (lo hará solo en ~${leftMin} min, con unos segundos de carga en el live).`;
     const ready = s.dancers.filter((d) => d?.state === "ready").length;
     const sc = s.screens || {};
     const item = (ok, text, warn) => el("li", { class: ok ? "is-ok" : warn ? "is-warn" : "is-bad" }, ok ? "✅ " : warn ? "⚠️ " : "❌ ", text);
@@ -312,7 +337,7 @@
     // Enlaces con la clave actual
     const base = `${location.origin}/dance/?k=${s.settings.overlayKey}`;
     const LINKS = [
-      ["top", "Barra de bailarines + regalos + top 3 donadores (arriba)", "1080 × 420"],
+      ["top", "Barra de bailarines + regalos + top 3 donadores (arriba)", "1080 × 500"],
       ["queue", "Fila (a un lado)", "420 × 1100"],
       ["alerts", "Anuncios grandes + confeti (pantalla completa)", "1080 × 1920"],
       ["feed", "Regalos y entradas en vivo (abajo)", "800 × 500"],
@@ -363,8 +388,8 @@
     }).filter(Boolean));
   }
 
-  function syncPreview(s) {
-    if (preview) preview.update({ url: s.music.url, loopMs: s.music.loopMs, epoch: s.music.epoch, playing: s.music.playing && ui.previewOn.checked, volume: s.music.volume, offsetMs: s.music.offsetMs });
+  function syncPreview() {
+    // El audio del control vive en un iframe con la pantalla de audio (se sincroniza sola).
   }
 
   setInterval(() => {

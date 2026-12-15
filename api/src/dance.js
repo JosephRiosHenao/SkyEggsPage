@@ -423,11 +423,24 @@ export class DanceShow {
   }
 
   // ---------- juego ----------
-  gamePoll({ jobId }) {
+  gamePoll({ jobId, idleSec, rejoinAt }) {
     const first = !this.gameAlive();
     this.gameSeenAt = this.now();
     this.gameJob = typeof jobId === "string" ? jobId.slice(0, 64) : null;
+    // Inactividad del dueño en Roblox (anti-AFK): el control avisa antes de la reconexión.
+    if (idleSec !== undefined) {
+      const sec = clampInt(idleSec, 0, 7200, 0);
+      const prevBucket = Math.floor((this.gameIdle?.sec || 0) / 60);
+      this.gameIdle = { sec, at: this.now(), rejoinAt: clampInt(rejoinAt, 60, 7200, 840) };
+      if (!first && Math.floor(sec / 60) !== prevBucket) this.changed();
+    }
     if (first) this.changed({ type: "game", alive: true });
+  }
+  // Segundos de inactividad estimados ahora (0 si está activo o el juego no está conectado).
+  idleNow() {
+    const g = this.gameIdle;
+    if (!g || !g.sec || !this.gameAlive()) return { sec: 0, rejoinAt: g?.rejoinAt || 840 };
+    return { sec: Math.round(g.sec + (this.now() - g.at) / 1000), rejoinAt: g.rejoinAt };
   }
   gameLoaded({ rid, ok, reason }) {
     const i = this.state.dancers.findIndex((d) => d && d.rid === Number(rid));
