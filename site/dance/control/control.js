@@ -8,7 +8,6 @@
   const TT_STATE = { off: ["Sin conectar", "bad"], connecting: ["Conectando…", "warn"], live: ["En vivo", "ok"], offline: ["No está en vivo", "warn"], error: ["Error", "bad"] };
   let S = null;            // último estado
   let built = false;
-  let preview = null;      // música en esta página (opcional)
   const ui = {};
   const catalog = { byName: new Map(), byId: new Map(), list: [] };
   const giftSyncers = [];
@@ -25,9 +24,10 @@
   }
 
   async function api(path, body, raw) {
-    const init = body === undefined ? {} : raw
-      ? { method: "POST", headers: { "content-type": raw.type }, body: raw }
-      : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+    // Archivo (raw) primero: la subida de la canción no lleva cuerpo JSON.
+    const init = raw
+      ? { method: "POST", headers: { "content-type": raw.type || "audio/mpeg" }, body: raw }
+      : body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
     const res = await fetch(path, { credentials: "same-origin", ...init });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(data.error || "error"), { status: res.status });
@@ -168,11 +168,15 @@
       field("Volumen de la música", ui.volume),
       field("Volumen de los efectos (regalos, anuncios, cuenta atrás)", ui.sfxVolume = input({ type: "range", min: "0", max: "1", step: "0.05", value: String(st.sfxVolume ?? 0.7) }), "Los efectos suenan en la pantalla de audio, a la vez que cada animación."),
       field("Ajuste fino de sincronía (ms)", ui.offset, "Si la música va antes que el baile, súbelo; si va después, bájalo. Normalmente 0."),
-      el("label", { class: "check" }, ui.previewOn, " Escuchar también aquí (solo para probar)"));
+      el("label", { class: "check check--big" }, ui.previewOn, " 🔊 Sonar música y efectos desde esta página"),
+      el("p", { class: "muted" }, "Úsalo si TikTok LIVE Studio captura el audio de tu PC (o si la pantalla de audio no suena): deja esta pestaña abierta y marcada. No la uses a la vez que la pantalla de audio del live, o sonará doble."),
+      ui.soundBox = el("div", { class: "soundbox" }));
+    // Carga la misma pantalla de audio del live dentro del control (música + efectos sincronizados).
     ui.previewOn.addEventListener("change", () => {
-      if (ui.previewOn.checked && !preview) preview = musicPlayer();
-      if (preview) { preview.mute(!ui.previewOn.checked); if (ui.previewOn.checked) preview.unlock(); }
-      if (S) syncPreview(S);
+      if (ui.previewOn.checked) {
+        const frame = el("iframe", { src: `/dance/?k=${S.settings.overlayKey}&view=audio`, allow: "autoplay", title: "Audio del live", class: "soundframe" });
+        ui.soundBox.replaceChildren(frame);
+      } else ui.soundBox.replaceChildren();
     });
 
     // Ronda
@@ -312,7 +316,7 @@
     // Enlaces con la clave actual
     const base = `${location.origin}/dance/?k=${s.settings.overlayKey}`;
     const LINKS = [
-      ["top", "Barra de bailarines + regalos + top 3 donadores (arriba)", "1080 × 420"],
+      ["top", "Barra de bailarines + regalos + top 3 donadores (arriba)", "1080 × 500"],
       ["queue", "Fila (a un lado)", "420 × 1100"],
       ["alerts", "Anuncios grandes + confeti (pantalla completa)", "1080 × 1920"],
       ["feed", "Regalos y entradas en vivo (abajo)", "800 × 500"],
@@ -363,8 +367,8 @@
     }).filter(Boolean));
   }
 
-  function syncPreview(s) {
-    if (preview) preview.update({ url: s.music.url, loopMs: s.music.loopMs, epoch: s.music.epoch, playing: s.music.playing && ui.previewOn.checked, volume: s.music.volume, offsetMs: s.music.offsetMs });
+  function syncPreview() {
+    // El audio del control vive en un iframe con la pantalla de audio (se sincroniza sola).
   }
 
   setInterval(() => {

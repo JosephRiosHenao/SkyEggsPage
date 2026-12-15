@@ -165,11 +165,11 @@
   // ==================== FILA ====================
   const Q = {};
   if (has("queue")) {
-    Q.root = el("section", { class: "queue" });
+    Q.root = el("section", { class: "queue is-empty" });
     Q.list = el("ol", { class: "queue__list" });
     Q.more = el("p", { class: "queue__more" });
     Q.legend = el("div", { class: "queue__legend" });
-    Q.root.append(el("h2", { class: "queue__title" }, "FILA"), el("p", { class: "queue__how" }, "✍️ Escribe tu usuario de Roblox en el chat"), Q.legend, Q.list, Q.more);
+    Q.root.append(el("h2", { class: "queue__title" }, "FILA"), el("p", { class: "queue__how" }, "Escribe tu usuario de Roblox en el chat"), Q.legend, Q.list, Q.more);
     stage.append(Q.root);
   }
   const MAX_ROWS = Number(params.get("rows")) || 8;
@@ -191,8 +191,8 @@
     if (Q.legend.dataset.key !== lk) {
       Q.legend.dataset.key = lk;
       Q.legend.replaceChildren(
-        el("span", { class: "chip chip--green" }, giftImg(s.gifts.bump, "chip__ico"), `${s.gifts.bump.name} = ⬆️ subes 1`),
-        el("span", { class: "chip chip--gold" }, giftImg(s.gifts.front, "chip__ico"), `${s.gifts.front.name} = ⏩ ¡primero!`));
+        el("span", { class: "chip chip--green" }, giftImg(s.gifts.bump, "chip__ico"), "sube 1 puesto"),
+        el("span", { class: "chip chip--gold" }, giftImg(s.gifts.front, "chip__ico"), "pasa al primer puesto"));
     }
     const list = s.queue.slice(0, MAX_ROWS);
     const keep = new Set(list.map((e) => e.rid));
@@ -206,13 +206,15 @@
       row.classList.toggle("is-next", i === 0);
       Q.list.append(row);
     }));
-    Q.more.textContent = s.queue.length > MAX_ROWS ? `+${s.queue.length - MAX_ROWS} más en la fila` : s.queue.length ? "" : "¡La fila está vacía, únete!";
+    Q.more.textContent = s.queue.length > MAX_ROWS ? `+${s.queue.length - MAX_ROWS} más en la fila` : "";
+    // Sin nadie en la fila, la pantalla se oculta (aparece con animación cuando entra el primero).
+    Q.root.classList.toggle("is-empty", s.queue.length === 0);
   }
   function moveFx(rid, front, gift) {
     const row = rows.get(rid);
     if (row) {
       row.classList.add(front ? "is-front" : "is-bump");
-      const tag = el("span", { class: `row__tag ${front ? "row__tag--gold" : ""}` }, giftImg(gift, "chip__ico"), front ? "¡AL FRENTE!" : "⬆️ +1");
+      const tag = el("span", { class: `row__tag ${front ? "row__tag--gold" : ""}` }, giftImg(gift, "chip__ico"), front ? "¡AL PRIMER PUESTO!" : "+1 puesto");
       row.append(tag);
       tag.animate([{ transform: "scale(0)", opacity: 0 }, { transform: "scale(1.3)", opacity: 1, offset: 0.3 }, { transform: "scale(1)", opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: 1800 }).finished.then(() => tag.remove());
       burst(row, front ? "gold" : "green", front ? 24 : 10);
@@ -265,7 +267,7 @@
         else if (ef?.type === "move") moveFx(ef.rid, ef.front, e.gift);
         else play(e.coins >= 30 ? "bigGift" : "coin");
         const who = e.tt?.nick || "Alguien";
-        const what = ef?.type === "vote" ? ` → ${state?.dancers?.[ef.slot]?.display || `bailarín ${ef.slot + 1}`}` : ef?.type === "move" ? (ef.front ? " · ¡pasa al inicio!" : " · sube en la fila") : "";
+        const what = ef?.type === "vote" ? ` → ${state?.dancers?.[ef.slot]?.display || `bailarín ${ef.slot + 1}`}` : ef?.type === "move" ? (ef.front ? " · pasa al primer puesto" : " · sube 1 puesto") : "";
         toast([avatar(e.tt?.avatar, who, "toast__ava"), el("span", { class: "toast__txt" }, el("b", {}, who), ` envió ${e.count > 1 ? `${e.count}× ` : ""}`), giftImg(e.gift, "toast__ico"), el("span", { class: "toast__txt" }, what)], `toast--gift${e.coins >= 30 ? " toast--big" : ""}`);
         break;
       }
@@ -359,7 +361,7 @@
         if (sec <= 10 && sec > 0) {
           play("countdown", sec);
           if (T.timer) T.timer.animate([{ transform: "scale(1.5) rotate(-4deg)" }, { transform: "scale(1)" }], { duration: 380, easing: "cubic-bezier(.2,.9,.3,1.4)" });
-          if (sec === 10) topFlash("⏰ ¡ÚLTIMOS 10 SEGUNDOS!", "flash--hurry");
+          if (sec === 10) topFlash("¡ÚLTIMOS 10 SEGUNDOS!", "flash--hurry");
           countFx(sec);
         } else if (sec === 0) { play("buzzer"); countFx(0); }
       }
