@@ -29,14 +29,19 @@
   }
 
   // ---------- música en bucle sincronizada ----------
-  // Fase = (ahora - epoch - offset) mod loopMs. Si el audio se desvía más de 45 ms se corrige.
+  // Fase = (ahora - epoch - offset) mod loopMs. Al empezar cada vuelta se salta al inicio; dentro de
+  // la vuelta, un desfase pequeño se corrige acelerando o frenando un poco la canción (sin cortes) y
+  // solo un salto grande (> 0.4 s) vuelve a posicionar. Antes se reposicionaba con 45 ms de desfase
+  // cada 50 ms: en Firefox currentTime avanza a saltos y la canción se reiniciaba sin parar.
   function musicPlayer() {
     const audio = new Audio();
     audio.preload = "auto";
     audio.crossOrigin = "anonymous";
+    audio.preservesPitch = true;   // al corregir la velocidad no cambia el tono
     let cfg = { url: "", loopMs: 10000, epoch: 0, playing: false, volume: 0.8, offsetMs: 0 };
     let blocked = false;
     let lastLoop = -1;
+    let prevEpoch = null;
     const listeners = new Set();
     const setBlocked = (b) => { if (b !== blocked) { blocked = b; listeners.forEach((f) => f(b)); } };
 
@@ -48,19 +53,28 @@
     async function play() {
       try { await audio.play(); setBlocked(false); } catch { setBlocked(true); }
     }
+    let lastSeek = 0;
+    const seek = (t) => { try { audio.currentTime = t; lastSeek = performance.now(); } catch {} };
     function step() {
-      if (!cfg.playing || !cfg.url) { if (!audio.paused) audio.pause(); return; }
+      if (!cfg.playing || !cfg.url) { if (!audio.paused) audio.pause(); lastLoop = -1; return; }
       const { loop, ms } = phase();
       const target = ms / 1000;
-      const longer = Number.isFinite(audio.duration) && target >= audio.duration - 0.02; // vuelta más larga que la canción: silencio
-      if (longer) { if (!audio.paused) audio.pause(); lastLoop = loop; return; }
-      if (loop !== lastLoop || Math.abs(audio.currentTime - target) > 0.045) {
+      const dur = Number.isFinite(audio.duration) ? audio.duration : Infinity;
+      // Vuelta más larga que la canción: el resto de la vuelta es silencio.
+      if (target >= dur - 0.03) { if (!audio.paused) audio.pause(); lastLoop = loop; return; }
+      if (audio.readyState < 1) { if (audio.paused) play(); return; }   // aún cargando
+      if (loop !== lastLoop) {
         lastLoop = loop;
-        try { audio.currentTime = target; } catch {}
+        seek(target);                       // vuelta nueva: la canción empieza con el baile
+        audio.playbackRate = 1;
+      } else if (!audio.seeking && performance.now() - lastSeek > 800) {
+        const drift = audio.currentTime - target;
+        if (Math.abs(drift) > 0.4) seek(target);
+        else audio.playbackRate = Math.abs(drift) < 0.03 ? 1 : Math.min(1.06, Math.max(0.94, 1 - drift * 0.6));
       }
       if (audio.paused) play();
     }
-    setInterval(step, 50);
+    setInterval(step, 120);
     document.addEventListener("visibilitychange", step);
 
     return {
@@ -70,7 +84,13 @@
         const url = next.url || "";
         cfg = { ...cfg, ...next };
         audio.volume = Math.max(0, Math.min(1, cfg.volume ?? 0.8));
-        if (url && audio.dataset.src !== url) { audio.dataset.src = url; audio.src = url; lastLoop = -1; }
+        if (audio.dataset.src !== url) {
+          audio.dataset.src = url;
+          if (url) audio.src = url; else { audio.pause(); audio.removeAttribute("src"); audio.load(); }
+          lastLoop = -1;
+        }
+        // Epoch nuevo (otra canción, nuevo líder, ronda nueva): se vuelve a empezar desde la fase.
+        if (next.epoch !== undefined && next.epoch !== prevEpoch) { prevEpoch = next.epoch; lastLoop = -1; }
         step();
       },
       mute(m) { audio.muted = m; },

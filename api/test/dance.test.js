@@ -60,6 +60,25 @@ test("fotos: la de TikTok primero; si no tiene, la de Roblox (donadores y DJ)", 
   assert.equal(show.state.dj.avatar, "https://tr.rbxcdn.com/dani");
 });
 
+test("música: solo en la ronda; canción del líder si alguien gana, la de empate si van iguales; nuevo líder = desde el inicio", async () => {
+  const { show, adv, now } = make();
+  show.updateSettings({ music: { url: "/api/dance/music/aaaaaaaaaaaaaaaaaaaaaaaa.mp3", durationMs: 8000 }, tieMusic: { url: "/api/dance/music/bbbbbbbbbbbbbbbbbbbbbbbb.mp3", durationMs: 4000 } });
+  for (const [i, n] of ["alice_1", "bob", "carla"].entries()) await chat(show, `t${i}`, n);
+  assert.equal(show.snapshot().music.mode, null, "sin ronda no suena");
+  show.action("start"); ready(show);
+  let m = show.snapshot().music;
+  assert.equal(m.mode, "tie"); assert.equal(m.loopMs, 4000); assert.match(m.url, /bbbb/);
+  adv(1500);
+  show.onGift({ tiktokId: "f", giftName: "Rose", diamonds: 1, count: 2 });
+  m = show.snapshot().music;
+  assert.equal(m.mode, "lead"); assert.equal(m.loopMs, 8000); assert.equal(m.epoch, now(), "la canción del líder empieza ya");
+  adv(1500);
+  show.onGift({ tiktokId: "f", giftName: "Rose", diamonds: 1, count: 1 });   // el mismo líder sube: no se reinicia
+  assert.equal(show.snapshot().music.epoch, now() - 1500);
+  show.onGift({ tiktokId: "g", giftName: "GG", diamonds: 1, count: 3 });     // empate 3-3
+  assert.equal(show.snapshot().music.mode, "tie");
+});
+
 test("anti-AFK: el juego reporta la inactividad del dueño y el control la ve", () => {
   const { show, adv } = make();
   show.gamePoll({ jobId: "j", idleSec: 0, rejoinAt: 840 });
