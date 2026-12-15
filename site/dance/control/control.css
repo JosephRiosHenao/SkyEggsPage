@@ -100,3 +100,10 @@ textarea.input { resize: vertical; font-family: inherit; }
 .dancer__donors { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 8px; font-size: .8rem; color: var(--muted); }
 .links { display: grid; gap: 10px; }
 .link p { margin: 0 0 4px; }
+/* Trends */
+.trends { display: grid; gap: 10px; margin: 8px 0; }
+.trend { padding: 10px; border-radius: 14px; background: var(--bg); box-shadow: inset 0 0 0 2px var(--line); display: grid; gap: 4px; }
+.trend > .row > .input { flex: 2 1 160px; }
+.trend .field { flex: 1 1 120px; margin: 0; }
+.trend__more summary { cursor: pointer; font-weight: 700; color: var(--muted); }
+.trend__more .choreo { margin-bottom: 4px; }

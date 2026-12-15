@@ -120,7 +120,7 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
     "GET /api/mod/dance": (req) => { requireAdmin(req); return ownerView(); },
     "POST /api/mod/dance/settings": async (req) => {
       checkOrigin(req); requireAdmin(req);
-      const body = await readJson(req, 16_000);
+      const body = await readJson(req, 200_000);
       const prevUser = show.settings.tiktokUser;
       const settings = show.updateSettings(body || {});
       if (settings.tiktokUser !== prevUser && settings.autoConnect && settings.tiktokUser) link.connect(settings.tiktokUser);

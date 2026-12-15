@@ -75,6 +75,7 @@
         btn("⏭ Terminar ronda ya", "", action("endRound", {}, "Ronda terminada")),
         btn("⏩ Saltar anuncio", "", action("skipResult")),
         btn("🔁 Reiniciar música", "", action("restartMusic")),
+        btn("📣 Pedir usuarios ahora", "", action("prompt", {}, "Aviso enviado al live")),
       ));
     // Escenario y fila
     ui.stage = el("div", { class: "stage" });
@@ -175,7 +176,7 @@
         title: input({ value: t.title, placeholder: "Nombre de la canción" }),
         dur: input({ value: (t.durationMs / 1000).toFixed(2), type: "number", step: "0.01", min: "1" }),
       };
-      tr.file.addEventListener("change", () => uploadMusic(key));
+      tr.file.addEventListener("change", () => uploadMusic(tr));
       tr.choreo = choreoEditor(tr, t.choreo || []);
       return tr;
     };
@@ -193,6 +194,15 @@
       el("label", { class: "check check--big" }, ui.previewOn, " 🔊 Sonar música y efectos desde esta página"),
       el("p", { class: "muted" }, "Úsalo si TikTok LIVE Studio captura el audio de tu PC (o si la pantalla de audio no suena): deja esta pestaña abierta y marcada. No la uses a la vez que la pantalla de audio del live, o sonará doble."),
       ui.soundBox = el("div", { class: "soundbox" }));
+    // Trends: varias canciones, cada una con su emote. Cada ronda toca una al azar (toda la ronda).
+    ui.trendList = el("div", { class: "trends" });
+    ui.trends = [];
+    const trends = box("🔥 Trends (una canción con su emote por ronda)",
+      el("p", { class: "muted" }, "Sube varias canciones y ponle a cada una su emote. Cada ronda elige una al azar (distinta de la anterior) y suena TODA la ronda con ese baile sincronizado: el que va ganando y los empatados lo bailan, los demás hacen el emote triste. Con una sola, se queda esa. Sin trends se usan las dos canciones de abajo."),
+      ui.trendList,
+      el("div", { class: "row" }, btn("+ Agregar trend", "btn--go", () => { trendCard({ enabled: true, durationMs: 10000 }).fields.file.click(); }),
+        btn("🎲 Trend al azar ahora", "btn--small", action("setTrend", { id: "" }, "Trend cambiado"))));
+    for (const t of st.trends || []) trendCard(t);
     // Carga la misma pantalla de audio del live dentro del control (música + efectos sincronizados).
     ui.previewOn.addEventListener("change", () => {
       if (ui.previewOn.checked) {
@@ -217,6 +227,7 @@
       field("Premio del ganador: tiradas de huevo en Sky Eggs", ui.prize, "0 = sin premio. Llega con animación al entrar a Sky Eggs, aunque nunca haya jugado."),
       field("DJ cuando nadie ha donado", ui.djDefault),
       field("Máximo de personas en la fila", ui.queueMax),
+      field("Pedir usuarios si nadie nuevo entra en (s)", ui.promptSec = input({ type: "number", min: "0", max: "3600", value: String(st.promptSeconds ?? 60) }), "Sale en el live «¡Escribe tu usuario de Roblox en el chat!» con sonido, y se repite cada ese tiempo mientras nadie nuevo entre. 0 = nunca."),
       el("label", { class: "check" }, ui.autoNext, " Empezar la siguiente ronda sola"),
       el("label", { class: "check" }, ui.keepLosers, " Si la fila está vacía, los perdedores siguen bailando"));
 
@@ -248,7 +259,7 @@
     app.replaceChildren(
       el("div", { class: "grid" },
         el("div", { class: "col" }, box("✅ ¿Todo listo?", ui.checks), controls, stage, intervene, queue, box("💬 Chat y regalos en vivo", ui.feed)),
-        el("div", { class: "col" }, tiktok, links, gifts, dances, music, round, saveBtn, sim, box("🏆 Últimas rondas", ui.rounds), box("💸 Quién más donó (DJ)", ui.donors))));
+        el("div", { class: "col" }, tiktok, links, gifts, trends, dances, music, round, saveBtn, sim, box("🏆 Últimas rondas", ui.rounds), box("💸 Quién más donó (DJ)", ui.donors))));
   }
 
   function readSettings() {
@@ -260,6 +271,8 @@
       pointsMode: ui.points.value,
       dances: Object.fromEntries(Object.entries(ui.dances).map(([k, i]) => [k, i.value.trim()])),
       ...Object.fromEntries(Object.entries(ui.tracks).map(([k, tr]) => [k, { url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000), choreo: tr.choreo.value() }])),
+      trends: ui.trends.map((c) => c.value()),
+      promptSeconds: Number(ui.promptSec.value),
       fadeSeconds: Number(ui.fade.value), breakSeconds: Number(ui.breakSec.value),
       volume: Number(ui.volume.value), sfxVolume: Number(ui.sfxVolume.value), syncOffsetMs: Number(ui.offset.value),
       roundSeconds: Number(ui.roundSec.value), resultSeconds: Number(ui.resultSec.value),
@@ -375,9 +388,49 @@
     return { root, value: () => list().filter((g) => g.anim && g.to > g.from).map(({ r, ...g }) => g) };
   }
 
+  // Tarjeta de un trend: canción + emote (con desfase y velocidad) y, opcional, coreografía por tramos.
+  function trendCard(t) {
+    const tr = {
+      id: t.id || Math.random().toString(36).slice(2, 10),   // id fijo desde que se crea (el juego lo usa)
+      file: el("input", { type: "file", accept: "audio/*", class: "input" }),
+      url: input({ value: t.url || "", placeholder: "/api/dance/music/…" }),
+      title: input({ value: t.title || "", placeholder: "Nombre del trend" }),
+      dur: input({ value: ((t.durationMs || 10000) / 1000).toFixed(2), type: "number", step: "0.01", min: "1" }),
+      anim: input({ value: t.anim || "", placeholder: "ID emote/animación", inputmode: "numeric" }),
+      offset: input({ type: "number", step: "0.05", min: "0", value: String(t.offset ?? 0) }),
+      speed: input({ type: "number", step: "0.05", min: "0.25", max: "3", value: String(t.speed ?? 1) }),
+      on: check({ checked: t.enabled !== false }),
+    };
+    tr.fields = tr;
+    tr.file.addEventListener("change", () => uploadMusic(tr));
+    tr.choreo = choreoEditor(tr, t.choreo || []);
+    const more = el("details", { class: "trend__more" }, el("summary", {}, "Cambiar de emote dentro de la canción (opcional)"), tr.choreo.root);
+    const card = el("div", { class: "trend" },
+      el("div", { class: "row" }, el("label", { class: "check" }, tr.on, " Activo"), tr.title,
+        btn("▶ Usar en esta ronda", "btn--small", (b) => act(b, async () => {
+          await saveSettings();
+          return api("/api/mod/dance/action", { action: "setTrend", id: tr.id });
+        }, "Trend puesto")),
+        btn("✕", "btn--small btn--red", () => { if (!confirm("¿Quitar este trend?")) return; card.remove(); ui.trends.splice(ui.trends.indexOf(tr), 1); })),
+      el("div", { class: "row" },
+        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Canción"), tr.file),
+        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Duración (s)"), tr.dur)),
+      el("div", { class: "row" },
+        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Emote"), tr.anim),
+        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Desfase del emote (s)"), tr.offset),
+        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Velocidad"), tr.speed)),
+      el("p", { class: "field__hint" }, "El emote empieza con la canción y se repite con cada vuelta. «Desfase» = segundo del emote donde empieza (para cuadrar el primer paso con el primer golpe de la música)."),
+      more);
+    if (t.choreo?.length) more.open = true;
+    tr.value = () => ({ id: tr.id, enabled: tr.on.checked, url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000),
+      anim: tr.anim.value.replace(/\D/g, ""), offset: Number(tr.offset.value) || 0, speed: Number(tr.speed.value) || 1, choreo: tr.choreo.value() });
+    ui.trends.push(tr);
+    ui.trendList.append(card);
+    return tr;
+  }
+
   // Sube la canción y mide su duración con el navegador.
-  async function uploadMusic(key) {
-    const tr = ui.tracks[key];
+  async function uploadMusic(tr) {
     const f = tr.file.files[0];
     if (!f) return;
     flash("Subiendo canción…", "warn");
@@ -423,6 +476,12 @@
       item(s.tiktokStatus?.state === "live", s.tiktokStatus?.state === "live" ? "TikTok LIVE conectado" : "TikTok LIVE sin conectar (empieza el live y toca «Sincronizar mi live»)", true),
       item(s.game.alive, s.game.alive ? `Juego conectado (Dance Zone, servidor ${String(s.gameJob || "").slice(0, 8)})` : "El juego no está conectado: entra a Sky Eggs y usa ;GoDance"),
       item(Boolean(s.settings.music.url), s.settings.music.url ? `Música del líder: ${s.settings.music.title || "sin título"} (${(s.settings.music.durationMs / 1000).toFixed(2)} s)` : "Falta subir la música del líder", true),
+      (() => {
+        const all = s.settings.trends || [];
+        const ok = all.filter((t) => t.enabled && t.url && (t.anim || t.choreo?.length));
+        const now = s.music?.trend ? ` · Sonando: ${s.music.trend.title || "sin título"}` : "";
+        return item(ok.length > 0, all.length ? `Trends listos: ${ok.length} de ${all.length}${all.length > ok.length ? " (a los demás les falta canción o emote)" : ""}${now}` : "Sin trends: se usan la canción del líder y la de empate", true);
+      })(),
       item(Boolean(s.settings.tieMusic?.url), s.settings.tieMusic?.url ? `Música de empate: ${s.settings.tieMusic.title || "sin título"} (${(s.settings.tieMusic.durationMs / 1000).toFixed(2)} s)` : "Falta subir la música de empate", true),
       item(true, `Suena ahora: ${({ lead: "👑 música del líder", tie: "🤝 música de empate" })[s.music.mode] || "nada (fuera de la ronda)"}`),
       item((sc.audio || 0) + (sc.all || 0) > 0, `Pantalla de audio abierta (${sc.audio || 0})`, true),
