@@ -86,6 +86,8 @@ export const config = {
     placeId: process.env.ROBLOX_PLACE_ID || "77372347150746",
   },
   mediaDir: process.env.MEDIA_DIR || "/data/media",
+  // Dance Zone: clave opcional de Euler Stream (firma del live de TikTok con más límite). Sin clave usa el plan gratis.
+  dance: { eulerApiKey: process.env.EULER_API_KEY || "" },
   // País por IP (idioma de la página y métricas). Servicio sin clave; "off" lo apaga (queda el idioma del navegador).
   geo: { url: process.env.GEO_LOOKUP_URL ?? "https://api.country.is/", fallback: process.env.GEO_FALLBACK_URL ?? "https://ipwho.is/", timeoutMs: int("GEO_TIMEOUT_MS", 1500) },
   // Lectura automática de vistas (YouTube: páginas públicas + Return YouTube Dislike; resto: yt-dlp). YOUTUBE_API_KEY es opcional.

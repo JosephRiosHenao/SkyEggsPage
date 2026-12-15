@@ -1,5 +1,5 @@
 # API de Prueba tu suerte y del Programa de Creadores
-# Node sin dependencias + SQLite integrado + yt-dlp (lectura de vistas sin claves).
+# Node (solo tiktok-live-connector) + SQLite integrado + yt-dlp (lectura de vistas sin claves).
 FROM node:22-alpine
 
 ENV NODE_ENV=production PORT=8080 DB_PATH=/data/skyeggs.db \
@@ -13,7 +13,9 @@ RUN apk add --no-cache python3 \
  && /opt/ytdlp/bin/yt-dlp --version \
  && chown -R node:node /opt/ytdlp
 
-COPY package.json ./
+COPY package.json package-lock.json ./
+# Única dependencia: tiktok-live-connector (Dance Zone, lectura del live de TikTok).
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force
 COPY src ./src
 
 RUN mkdir -p /data && chown -R node:node /data

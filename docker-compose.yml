@@ -81,6 +81,8 @@ services:
       DISCORD_EGG_LANG: ${DISCORD_EGG_LANG:-es}
       ROBLOX_API_KEY: ${ROBLOX_API_KEY:-}
       MEDIA_DIR: ${MEDIA_DIR:-/data/media}
+      # Dance Zone: clave opcional de Euler Stream para el live de TikTok
+      EULER_API_KEY: ${EULER_API_KEY:-}
       # País por IP para el idioma de la página y las métricas (off = solo idioma del navegador)
       GEO_LOOKUP_URL: ${GEO_LOOKUP_URL:-https://api.country.is/}
       DISCORD_ROLE_HELPER: ${DISCORD_ROLE_HELPER:-1563735797444771961}

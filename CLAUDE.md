@@ -90,6 +90,14 @@ cd site && python3 -m http.server 8080   # los __SITE_URL__ quedan sin reemplaza
 - **Borradores**: todo `<form>` del panel guarda lo escrito en `localStorage` (`se-draft:<página>#<n>` o `data-draft-key`) y se borra al enviar bien (`act`). Para formularios nuevos no hay que hacer nada; para estado propio usar `keepDraft(form, clave, { get, set })`. Páginas `admin-*` no guardan borrador.
 - **Límites de formularios**: usar `formGate(limiter, clave)` y llamar a la función que devuelve solo cuando el envío salió bien. El 429 trae `retryAfter`.
 
+## Dance Zone: show del live de TikTok (2026-12-15)
+
+- API: `api/src/dance.js` (máquina de estados: fila, rondas, puntos, DJ, premio kind `dance`), `danceTiktok.js` (live con `tiktok-live-connector`, **única dependencia de la API**: `npm ci` en el Dockerfile; `EULER_API_KEY` opcional) y `danceRoutes.js` (rutas `/api/dance/*` con SSE, `/api/mod/dance*` solo admin, `/api/game/dance/poll|loaded` con `X-Game-Key`). Pruebas: `test/dance.test.js`.
+- Íconos reales de los regalos: `api/src/danceGifts.js` (lista pública de TikTok, guardada en `MEDIA_DIR/dance/gifts/`, servida en `/api/dance/gift/<id>`).
+- Páginas: `site/dance/` (pantallas para TikTok LIVE Studio, fondo transparente: `?view=top|queue|alerts|feed|audio|all&k=<clave>`; `core.js` = SSE, música sincronizada con el reloj de la PC, efectos de sonido sintetizados y confeti) y `site/dance/control/` (control del dueño, misma sesión de Discord). Entrada en el panel: Administración → Dance Zone (live).
+- CSP: `img-src` admite las fotos de TikTok (`*.tiktokcdn*.com`, `*.ibyteimg.com`).
+- Detalle y lista de comprobación: `docs/sistemas/dance-zone.md` del proyecto.
+
 ## Changelog (2026-12-11)
 
 - `site/changelog/` (página pública, `GET /api/changelog`) + `api/src/changelog.js`. Fuentes: el juego (`POST /api/game/version`, script `ChangelogReporter` + `ChangelogNotes` en cada place) y los PR fusionados (paso de `deploy.yml` → `docker exec -i skyeggs-api node src/changelog-post.js`). Anuncio en Discord en `DISCORD_CHANGELOG_CHANNEL` (inglés, botones `cl:es|en:<id>` responden en privado). Admin: `/api/mod/changelog`, `/edit`, `/resend`.

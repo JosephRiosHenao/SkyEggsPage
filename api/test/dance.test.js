@@ -1,0 +1,195 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { openDb } from "../src/db.js";
+import { DanceShow, parseUsername, cleanSettings } from "../src/dance.js";
+import { createTiktokLink } from "../src/danceTiktok.js";
+
+const silent = { info() {}, warn() {}, error() {} };
+const USERS = { alice_1: 101, bob: 102, carla: 103, dani: 104, eva: 105, fito: 106 };
+
+function make() {
+  const db = openDb(":memory:");
+  let t = 1_000_000;
+  const prizes = [];
+  const show = new DanceShow({
+    db, log: silent, now: () => t,
+    lookupUser: async (n) => { const id = USERS[n.toLowerCase()]; return id ? { userId: id, name: n, displayName: n } : null; },
+    onPrize: (w) => { prizes.push(w); return "r1"; },
+  });
+  show.updateSettings({ roundSeconds: 60, resultSeconds: 5 });
+  return { db, show, prizes, at: (ms) => { t = ms; }, adv: (ms) => { t += ms; }, now: () => t };
+}
+const chat = (show, id, text) => show.onChat({ tiktokId: id, nick: id, text });
+const ready = (show) => show.state.dancers.forEach((d) => d && show.gameLoaded({ rid: d.rid, ok: true }));
+
+test("solo un usuario de Roblox en el comentario cuenta", () => {
+  assert.equal(parseUsername("alice_1"), "alice_1");
+  assert.equal(parseUsername("@Bob"), "Bob");
+  assert.equal(parseUsername("hola soy bob"), null);
+  assert.equal(parseUsername("ab"), null);
+  assert.equal(parseUsername("_bad"), null);
+  assert.equal(parseUsername("a__b_c"), null);
+  for (const w of ["si", "No", "hola", "jajaja", "JAJAJ", "xddd", "gracias", "ok", "1234", "aaaa", "kkkk", "lol"]) assert.equal(parseUsername(w), null, w);
+  assert.equal(parseUsername("Electro2306"), "Electro2306");
+});
+
+test("se equivocó de usuario: en la fila se corrige y conserva el puesto; en el escenario no", async () => {
+  const { show } = make();
+  for (const [i, n] of ["alice_1", "bob", "carla", "dani", "eva"].entries()) await chat(show, `t${i}`, n);
+  assert.deepEqual(show.state.queue.map((e) => e.name), ["dani", "eva"]);
+  const r = await chat(show, "t3", "fito");
+  assert.equal(r.renamed, true);
+  assert.deepEqual(show.state.queue.map((e) => e.name), ["fito", "eva"]);
+  assert.equal((await chat(show, "t0", "fito")).reason, "already_in", "bailando: no cambia");
+  assert.equal((await chat(show, "t4", "fito")).reason, "taken", "otra persona ya usa esa cuenta");
+  assert.equal(show.state.dancers[0].name, "alice_1");
+});
+
+test("fotos: la de TikTok primero; si no tiene, la de Roblox (donadores y DJ)", async () => {
+  const db = openDb(":memory:");
+  const show = new DanceShow({ db, log: silent, lookupUser: async (n) => ({ userId: n.length * 7, name: n, displayName: n, avatar: `https://tr.rbxcdn.com/${n}` }) });
+  for (const n of ["alice_1", "bob", "carla"]) await show.onChat({ tiktokId: n, nick: n, text: n });
+  show.action("start"); show.state.dancers.forEach((d) => show.gameLoaded({ rid: d.rid, ok: true }));
+  await show.onChat({ tiktokId: "fan", nick: "Fan", text: "dani" });                 // fan escribió su usuario de Roblox
+  show.onGift({ tiktokId: "fan", nick: "Fan", giftName: "Rose", diamonds: 1, count: 3 });     // sin foto de TikTok
+  show.onGift({ tiktokId: "pic", nick: "Pic", avatar: "https://p16.tiktokcdn.com/a.jpg", giftName: "Rose", diamonds: 1, count: 1 });
+  const top = show.publicEntry(show.state.dancers[0]).top;
+  assert.equal(top[0].avatar, "https://tr.rbxcdn.com/dani");
+  assert.equal(top[1].avatar, "https://p16.tiktokcdn.com/a.jpg");
+  assert.equal(show.state.dj.name, "dani");
+  assert.equal(show.state.dj.avatar, "https://tr.rbxcdn.com/dani");
+});
+
+test("intervenciones del dueño: donación falsa (no cuenta para el DJ) y agregar usuario a mano", async () => {
+  const { show } = make();
+  assert.equal((await show.action("addUser", { name: "alice_1" })).ok, true);
+  for (const [i, n] of ["bob", "carla"].entries()) await chat(show, `t${i}`, n);
+  assert.equal((await show.action("addUser", { name: "bob" })).ok, false);
+  show.action("start"); ready(show);
+  show.action("fakeGift", { slot: 2, count: 50, nick: "Joseph" });
+  assert.equal(show.state.dancers[2].score, 50);
+  assert.equal(show.publicEntry(show.state.dancers[2]).top[0].nick, "Joseph");
+  assert.equal(show.state.dj.isDefault, true);
+});
+
+test("registro: inválidos y repetidos se ignoran; 3 bailan y el resto hace fila", async () => {
+  const { show } = make();
+  assert.equal((await chat(show, "t0", "noexiste")).reason, "invalid");
+  assert.equal((await chat(show, "t1", "alice_1")).where, "dancer");
+  assert.equal((await chat(show, "t1", "bob")).reason, "already_in");      // mismo TikTok
+  assert.equal((await chat(show, "t9", "ALICE_1")).reason, "taken");       // misma cuenta de Roblox
+  await chat(show, "t2", "bob"); await chat(show, "t3", "carla"); await chat(show, "t4", "dani");
+  assert.deepEqual(show.state.dancers.map((d) => d.name), ["alice_1", "bob", "carla"]);
+  assert.deepEqual(show.state.queue.map((e) => e.name), ["dani"]);
+  assert.equal((await chat(show, "t4", "dani")).reason, "already_in");     // ya en la fila con ese usuario
+});
+
+test("ronda: arranca con 3 listos, puntos por regalo de cada bailarín, gana el que más tiene", async () => {
+  const { show, prizes, adv } = make();
+  for (const [i, n] of ["alice_1", "bob", "carla", "dani", "eva"].entries()) await chat(show, `t${i}`, n);
+  show.action("start");
+  assert.equal(show.state.phase, "waiting");                 // aún cargando avatares
+  ready(show);
+  assert.equal(show.state.phase, "round");
+  show.onGift({ tiktokId: "v1", giftName: "Rose", diamonds: 1, count: 3 });        // Dancer1 +3
+  show.onGift({ tiktokId: "v2", giftName: "gg", diamonds: 1, count: 5 });          // Dancer2 +5 (sin mayúsculas)
+  assert.deepEqual(show.poses(), ["back", "lead", "back"]);
+  adv(1000);
+  show.onGift({ tiktokId: "v3", giftName: "Rose", diamonds: 1, count: 2 });        // empate 5-5
+  assert.deepEqual(show.poses(), ["dance", "dance", "dance"]);
+  adv(61_000); show.tick();
+  assert.equal(show.state.phase, "result");
+  assert.equal(show.state.result.winnerSlot, 1, "empate: gana quien llegó primero");
+  assert.equal(prizes[0].rid, 102); assert.equal(prizes[0].rolls, 5);
+  adv(6_000); show.tick();
+  // Salen los perdedores, entran los siguientes (cargando), el ganador sigue.
+  assert.deepEqual(show.state.dancers.map((d) => d.name).sort(), ["bob", "dani", "eva"]);
+  assert.equal(show.state.phase, "waiting");
+  ready(show);
+  assert.equal(show.state.phase, "round");
+  assert.equal(show.state.round.n, 2);
+});
+
+test("sin donaciones no hay ganador ni premio; sin fila los perdedores se quedan", async () => {
+  const { show, prizes, adv } = make();
+  for (const [i, n] of ["alice_1", "bob", "carla"].entries()) await chat(show, `t${i}`, n);
+  show.action("start"); ready(show);
+  adv(61_000); show.tick();
+  assert.equal(show.state.result.winnerSlot, null);
+  assert.equal(prizes.length, 0);
+  adv(6_000); show.tick();
+  assert.equal(show.state.dancers.filter(Boolean).length, 3);
+  assert.equal(show.state.phase, "round");
+});
+
+test("regalos de fila: barato sube 1 puesto, caro pasa al inicio; el DJ es quien más donó con Roblox", async () => {
+  const { show } = make();
+  for (const [i, n] of ["alice_1", "bob", "carla", "dani", "eva", "fito"].entries()) await chat(show, `t${i}`, n);
+  assert.deepEqual(show.state.queue.map((e) => e.name), ["dani", "eva", "fito"]);
+  show.onGift({ tiktokId: "t5", giftName: "Finger Heart", diamonds: 5, count: 1 });
+  assert.deepEqual(show.state.queue.map((e) => e.name), ["dani", "fito", "eva"]);
+  show.onGift({ tiktokId: "t4", giftName: "Hand Heart", diamonds: 100, count: 1 });
+  assert.deepEqual(show.state.queue.map((e) => e.name), ["eva", "dani", "fito"]);
+  assert.equal(show.state.dj.name, "eva");
+  show.onGift({ tiktokId: "nadie", giftName: "Lion", diamonds: 29999, count: 1 }); // sin usuario de Roblox: no puede ser DJ
+  assert.equal(show.state.dj.name, "eva");
+  show.action("resetDj");
+  assert.equal(show.state.dj.name, "Electro2306");
+});
+
+test("ronda = racha del campeón: sube mientras defiende, vuelve a 1 al derrocarlo; conserva sus donadores", async () => {
+  const { show, adv } = make();
+  for (const [i, n] of ["alice_1", "bob", "carla", "dani", "eva", "fito"].entries()) await chat(show, `t${i}`, n);
+  show.action("start"); ready(show);
+  assert.equal(show.state.round.n, 1);
+  for (const [who, c] of [["f1", 3], ["f2", 2], ["f3", 1], ["f4", 9]]) { show.onGift({ tiktokId: who, nick: who, giftName: "Rose", diamonds: 1, count: c }); adv(10); }
+  assert.deepEqual(show.publicEntry(show.state.dancers[0]).top.map((d) => d.id), ["f4", "f1", "f2"], "top 3 por monedas");
+  adv(61_000); show.tick();                       // gana alice_1 (campeona, 1 victoria)
+  adv(6_000); show.tick(); ready(show);
+  assert.equal(show.state.round.n, 2);
+  assert.equal(show.state.dancers[0].score, 0, "solo se reinicia el puntaje");
+  assert.equal(show.publicEntry(show.state.dancers[0]).top.length, 3, "la campeona conserva sus donadores");
+  show.onGift({ tiktokId: "f5", giftName: "Rose", diamonds: 1, count: 1 });
+  adv(61_000); show.tick(); adv(6_000); show.tick(); ready(show);
+  assert.equal(show.state.round.n, 3);
+  assert.equal(show.state.champion.wins, 2);
+  const challenger = show.state.dancers.findIndex((d) => d.name !== "alice_1");
+  show.onGift({ tiktokId: "f6", giftName: ["Rose", "GG", "Ice Cream Cone"][challenger], diamonds: 1, count: 4 });
+  adv(61_000); show.tick();
+  assert.equal(show.state.result.dethroned.name, "alice_1");
+  adv(6_000); show.tick(); ready(show);
+  assert.equal(show.state.round.n, 1, "derrocada: vuelve a 1");
+});
+
+test("avatar que no carga se descarta y entra el siguiente; pausa congela la ronda", async () => {
+  const { show, adv } = make();
+  for (const [i, n] of ["alice_1", "bob", "carla", "dani"].entries()) await chat(show, `t${i}`, n);
+  show.gamePoll({ jobId: "j" });
+  show.gameLoaded({ rid: 102, ok: false, reason: "no avatar" });
+  assert.equal(show.state.dancers[1].name, "dani");
+  show.action("start"); ready(show);
+  adv(20_000);
+  show.action("pause");
+  adv(100_000); show.tick();
+  assert.equal(show.state.phase, "paused");
+  show.action("resume");
+  assert.equal(show.state.round.endsAt - show.now(), 40_000);
+});
+
+test("rachas de TikTok: solo se cuenta lo nuevo de cada actualización", () => {
+  const link = createTiktokLink({ show: { settings: {}, setTiktok() {} }, cfg: {}, log: silent });
+  const ev = (repeatCount, repeatEnd = 0) => ({ user: { id: "u" }, giftId: "5655", groupId: "g", repeatCount, repeatEnd, gift: { type: 1 } });
+  assert.equal(link.giftUnits(ev(1)), 1);
+  assert.equal(link.giftUnits(ev(4)), 3);
+  assert.equal(link.giftUnits(ev(6, 1)), 2);
+  assert.equal(link.giftUnits({ ...ev(3), gift: { type: 2 } }), 3);
+});
+
+test("ajustes: valores fuera de rango se corrigen y la clave del overlay se conserva", () => {
+  const s = cleanSettings({ roundSeconds: 5, prizeRolls: 99, dances: { leader: "abc" }, music: { url: "javascript:alert(1)" } });
+  assert.equal(s.roundSeconds, 20);
+  assert.equal(s.prizeRolls, 10);
+  assert.equal(s.dances.leader, "507777268");
+  assert.equal(s.music.url, "");
+  assert.match(s.overlayKey, /^[a-f0-9]{32}$/);
+});

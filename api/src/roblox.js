@@ -57,6 +57,20 @@ async function robloxLookup(q, { fetchImpl, timeoutMs }) {
   return users;
 }
 
+// Usuario exacto (sin búsqueda por nombre visible) + su cara. null si no existe o está baneado.
+export async function lookupUsername(name, { fetchImpl = fetch, timeoutMs = 4000 } = {}) {
+  if (!USERNAME_RE.test(name || "")) return null;
+  const j = await getJson(fetchImpl, "https://users.roblox.com/v1/usernames/users", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ usernames: [name], excludeBannedUsers: true }),
+  }, timeoutMs);
+  const u = (j?.data || [])[0];
+  if (!u || !Number.isSafeInteger(u.id) || u.id <= 0) return null;
+  const pics = await avatars([u.id], { fetchImpl, timeoutMs });
+  return { userId: u.id, name: u.name, displayName: u.displayName || u.name, avatar: pics.get(u.id) || null };
+}
+
 export async function avatars(ids, { fetchImpl, timeoutMs }) {
   if (!ids.length) return new Map();
   const j = await getJson(

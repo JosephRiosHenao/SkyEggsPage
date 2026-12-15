@@ -11,13 +11,20 @@ if (problems.length) {
 }
 
 const db = openDb(config.dbPath);
-const server = createServer(createApp({ db, cfg: config }));
+const app = createApp({ db, cfg: config });
+const server = createServer(app);
 server.headersTimeout = 10_000;
 server.requestTimeout = 15_000;
 server.listen(config.port, () => console.log(`[api] escuchando en :${config.port}`));
 const stopTracker = startViewsTracker({ db, cfg: config });
 const stopLifecycle = startLifecycle({ db, cfg: config });
 
-const stop = () => { stopTracker(); stopLifecycle(); server.close(() => { db.close(); process.exit(0); }); };
+// Dance Zone: si el dueño dejó "conectar solo", se engancha al live de TikTok al arrancar.
+app.dance.link.boot();
+// Íconos y precios de los regalos de TikTok (lista pública; se refresca sola cada 12 h al pedirla).
+app.dance.gifts.refresh().then(() => app.dance.show.changed());
+setInterval(() => app.dance.gifts.refresh(), 12 * 3_600_000).unref();
+
+const stop = () => { stopTracker(); stopLifecycle(); app.dance.stop(); server.close(() => { db.close(); process.exit(0); }); };
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
