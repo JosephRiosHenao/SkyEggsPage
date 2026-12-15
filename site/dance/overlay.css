@@ -188,3 +188,8 @@ body { font-family: var(--body); font-weight: 800; color: #fff; -webkit-font-smo
 .unlock { position: absolute; left: 50%; bottom: 2vh; transform: translateX(-50%); font: inherit; font-size: 18px; padding: .5em 1em; border-radius: 999px; border: 0; background: var(--gold); color: var(--ink); cursor: pointer; z-index: 60; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+/* Trend de la ronda y aviso "escribe tu usuario" */
+.big__trend { font-family: var(--display); font-size: calc(var(--u) * 4.6); color: #7CFF9B; }
+.big--prompt { background: linear-gradient(160deg, #ff4fa0ee, #7a3cffee); }
+.big--prompt .big__title { animation: pulse .5s ease-in-out infinite alternate; }
+.big__example { font-size: calc(var(--u) * 3.6); background: #ffffff26; border-radius: 999px; padding: .15em .8em !important; display: inline-block; }

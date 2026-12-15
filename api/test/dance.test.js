@@ -260,3 +260,56 @@ test("ajustes: valores fuera de rango se corrigen y la clave del overlay se cons
   assert.equal(s.music.url, "");
   assert.match(s.overlayKey, /^[a-f0-9]{32}$/);
 });
+
+test("trends: cada ronda elige uno al azar (distinto del anterior) y la canción no se reinicia al cambiar el líder", async () => {
+  const { show, adv } = make();
+  show.updateSettings({ resultSeconds: 3, breakSeconds: 0, trends: [
+    { id: "a", title: "Trend A", url: "/api/dance/music/a.mp3", durationMs: 15_000, anim: "111" },
+    { id: "b", title: "Trend B", url: "/api/dance/music/b.mp3", durationMs: 12_000, choreo: [{ from: 0, to: 6, anim: "222" }, { from: 6, to: 12, anim: "333" }] },
+    { id: "c", title: "Sin emote", url: "/api/dance/music/c.mp3" },
+  ] });
+  for (const [i, n] of ["alice_1", "bob", "carla"].entries()) await chat(show, `t${i}`, n);
+  show.action("start"); ready(show);
+  const first = show.state.trend;
+  assert.ok(["a", "b"].includes(first), "el que no tiene emote no se usa");
+  const snap = show.snapshot();
+  assert.equal(snap.music.mode, "trend");
+  assert.equal(snap.choreo.trend.length, first === "a" ? 1 : 2);
+  if (first === "a") assert.deepEqual(snap.choreo.trend[0], { from: 0, to: 15, anim: "111", offset: 0, speed: 1, label: "Trend A" });
+  const epoch = show.state.loopEpoch;
+  adv(1000);
+  show.onGift({ tiktokId: "x", nick: "x", giftName: "Rose", diamonds: 1, count: 1 });   // bob... alice va ganando
+  assert.equal(show.state.loopEpoch, epoch, "cambia el líder pero la canción sigue");
+  assert.deepEqual(show.poses(), ["lead", "back", "back"]);
+  adv(60_000); show.tick(); adv(3000); show.tick(); ready(show); show.tick();
+  assert.equal(show.state.phase, "round");
+  assert.notEqual(show.state.trend, first, "la ronda siguiente cambia de trend");
+  // Con uno solo se queda ese.
+  show.updateSettings({ trends: [{ id: "a", title: "A", url: "/api/dance/music/a.mp3", anim: "111" }] });
+  show.action("setTrend", { id: "" });
+  assert.equal(show.state.trend, "a");
+  // Sin trends vuelven las canciones normales.
+  show.updateSettings({ trends: [] });
+  assert.notEqual(show.snapshot().music.mode, "trend");
+});
+
+test("aviso 'escribe tu usuario': solo si hace rato que nadie nuevo entra", async () => {
+  const { show, adv } = make();
+  show.updateSettings({ promptSeconds: 30 });
+  const prompts = [];
+  show.on((kind, e) => { if (e?.type === "prompt") prompts.push(e); });
+  show.action("start");
+  adv(20_000); show.tick();
+  await chat(show, "t0", "alice_1");
+  adv(20_000); show.tick();
+  assert.equal(prompts.length, 0);
+  adv(11_000); show.tick();
+  assert.equal(prompts.length, 1);
+  adv(5000); show.tick();
+  assert.equal(prompts.length, 1, "no se repite antes de tiempo");
+  adv(30_000); show.tick();
+  assert.equal(prompts.length, 2);
+  show.updateSettings({ promptSeconds: 0 });
+  adv(100_000); show.tick();
+  assert.equal(prompts.length, 2);
+});

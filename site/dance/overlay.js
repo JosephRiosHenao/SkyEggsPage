@@ -289,6 +289,7 @@
       case "round_start": {
         const champ = state?.champion;
         big([el("p", { class: "big__kicker" }, "💃 ¡A BAILAR! 🕺"), el("p", { class: "big__title" }, `RONDA ${e.n}`),
+          e.trend ? el("p", { class: "big__trend" }, `🎵 ${e.trend}`) : null,
           el("p", { class: "big__sub" }, champ && e.n > 1 ? `🔥 ${champ.name} defiende su racha x${champ.wins}. ¡Derróquenlo con regalos!` : "Dona a tu bailarín favorito para que baile adelante")], "big--round", 2600, () => play("round"));
         break;
       }
@@ -316,9 +317,23 @@
           ], "big--round", 4500, () => play("dethrone"));
         }
         break;
+      // Hace rato que nadie escribe su usuario: cartel grande para que se animen.
+      case "prompt": {
+        const v = PROMPTS[promptN++ % PROMPTS.length];
+        big([el("p", { class: "big__kicker" }, v[0]), el("p", { class: "big__title big__title--sm" }, "✍️ ESCRIBE TU USUARIO DE ROBLOX"),
+          el("p", { class: "big__sub" }, v[1]), el("p", { class: "big__example" }, "Ejemplo: ", el("b", {}, "Electro2306"))], "big--prompt", 5000, () => play("front"));
+        toast([el("span", { class: "toast__txt" }, "✍️ Escribe tu usuario de Roblox en el chat para bailar")], "toast--join");
+        break;
+      }
       default:
     }
   }
+  const PROMPTS = [
+    ["💃 ¿QUIERES BAILAR? 🕺", "Escríbelo solo en el chat y tu personaje sube al escenario"],
+    ["🎤 ¡TU PERSONAJE EN EL LIVE!", "Solo tu usuario en el chat, sin nada más"],
+    ["🏆 ¡GANA HUEVOS EN SKY EGGS!", "Escribe tu usuario, baila y que te apoyen con regalos"],
+  ];
+  let promptN = 0;
 
   // Cambios que se notan comparando estados (nuevo líder, entradas al escenario).
   function diff(s) {

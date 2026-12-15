@@ -40,6 +40,11 @@ export const DEFAULTS = Object.freeze({
   // y "tieMusic" cuando van empatados (con el baile de empate). Sin ronda o sin canción: silencio.
   music: { url: "", title: "", durationMs: 10_000 },
   tieMusic: { url: "", title: "", durationMs: 10_000 },
+  // Trends: canciones con su propio emote. Si hay alguno, cada ronda elige uno al azar (distinto
+  // del anterior si hay más de uno) y TODA la ronda suena esa canción con ese baile, sincronizados
+  // (líder y empatados bailan el trend; los que van perdiendo, el emote triste). Sin trends: music/tieMusic.
+  trends: [],
+  promptSeconds: 60,      // sin nadie nuevo en la fila este tiempo → aviso "escribe tu usuario" (0 = nunca)
   volume: 0.8,
   sfxVolume: 0.7,         // efectos de sonido de las pantallas (regalos, anuncios…)
   syncOffsetMs: 0,       // ajuste fino de la música respecto al juego (+ = música más tarde)
@@ -76,6 +81,24 @@ const cleanTrack = (t, base) => ({
   choreo: cleanChoreo(t?.choreo ?? base.choreo ?? []),
 });
 
+// Trend: canción + emote (o coreografía por tramos si quieres cambiar de emote dentro de la canción).
+const MAX_TRENDS = 30;
+function cleanTrend(t, i) {
+  const base = cleanTrack(t, DEFAULTS.music);
+  const id = cleanText(String(t?.id ?? ""), 16).replace(/[^A-Za-z0-9]/g, "") || randomBytes(4).toString("hex") + i;
+  return {
+    id, ...base,
+    anim: String(t?.anim ?? "").replace(/\D/g, "").slice(0, 20),
+    offset: num(t?.offset, 0, 120, 0), speed: num(t?.speed, 0.25, 3, 1),
+    enabled: t?.enabled === undefined ? true : Boolean(t.enabled),
+  };
+}
+// Se puede usar en una ronda: tiene canción y emote (o coreografía), y está activado.
+export const trendReady = (t) => Boolean(t && t.enabled && t.url && (t.anim || t.choreo.length));
+// Tramos que baila el juego: la coreografía si la tiene; si no, el emote en toda la canción.
+export const trendChoreo = (t) => (t.choreo.length ? t.choreo
+  : [{ from: 0, to: Math.round(t.durationMs / 10) / 100, anim: t.anim, offset: t.offset, speed: t.speed, label: t.title }]);
+
 export function cleanSettings(input, base = DEFAULTS) {
   const s = input || {};
   const out = {
@@ -97,6 +120,9 @@ export function cleanSettings(input, base = DEFAULTS) {
     dances: {},
     music: cleanTrack(s.music, base.music),
     tieMusic: cleanTrack(s.tieMusic, base.tieMusic || DEFAULTS.tieMusic),
+    trends: (Array.isArray(s.trends) ? s.trends : base.trends || []).slice(0, MAX_TRENDS).map(cleanTrend)
+      .filter((t, i, all) => all.findIndex((x) => x.id === t.id) === i),
+    promptSeconds: clampInt(s.promptSeconds ?? base.promptSeconds ?? DEFAULTS.promptSeconds, 0, 3600, DEFAULTS.promptSeconds),
     volume: Math.min(1, Math.max(0, Number(s.volume ?? base.volume) || 0)),
     sfxVolume: Math.min(1, Math.max(0, Number(s.sfxVolume ?? base.sfxVolume ?? DEFAULTS.sfxVolume) || 0)),
     syncOffsetMs: clampInt(s.syncOffsetMs ?? base.syncOffsetMs, -2000, 2000, 0),
@@ -189,7 +215,10 @@ export class DanceShow {
       // sube mientras siga ganando y vuelve a 1 cuando lo derrocan.
       champion: st.champion || null,      // { rid, name, wins }
       nextRound: st.nextRound || 1,
+      trend: st.trend || null,            // id del trend de la ronda (null = canciones normales)
     };
+    this.lastJoinAt = this.now();         // para el aviso "escribe tu usuario"
+    this.lastPromptAt = 0;
     if (!this.settings.overlayKey) this.settings.overlayKey = randomBytes(16).toString("hex");
     this.recomputeDj();   // desde el arranque hay DJ (el dueño, con su foto de Roblox)
     this.save(true);
@@ -216,6 +245,8 @@ export class DanceShow {
     const st = this.state;
     const inRound = st.phase === "round" || st.phase === "result" || (st.phase === "paused" && st.paused?.from !== "waiting");
     if (!inRound) return null;
+    // Trend: una sola canción toda la ronda (no vuelve a empezar cuando cambia el líder).
+    if (this.currentTrend()) return `trend:${st.trend}`;
     const poses = this.poses();
     const lead = poses.findIndex((p) => p === "lead" || p === "win");
     if (lead >= 0) return `lead:${st.dancers[lead].rid}`;
@@ -260,6 +291,13 @@ export class DanceShow {
   everyone() { return [...this.state.dancers.filter(Boolean), ...this.state.queue]; }
   findByTiktok(id) { return this.everyone().find((e) => e.tt?.id === id) || null; }
   findByRoblox(rid) { return this.everyone().find((e) => e.rid === rid) || null; }
+  currentTrend() { const id = this.state.trend; return id ? this.settings.trends.find((t) => t.id === id && trendReady(t)) || null : null; }
+  pickTrend() {
+    const ready = this.settings.trends.filter(trendReady);
+    if (!ready.length) return null;
+    const pool = ready.length > 1 ? ready.filter((t) => t.id !== this.state.trend) : ready;
+    return pool[Math.floor(Math.random() * pool.length)].id;
+  }
   gameAlive() { return this.now() - this.gameSeenAt < GAME_ALIVE_MS; }
 
   poses() {
@@ -314,16 +352,18 @@ export class DanceShow {
       round: { n: st.round.n, endsAt: st.round.endsAt, remainingMs, totalMs: s.roundSeconds * 1000, startsAt: st.phase === "waiting" && st.running ? st.nextStartAt || 0 : 0 },
       music: (() => {
         const mode = st.musicKey ? st.musicKey.split(":")[0] : null;
-        const track = mode === "lead" ? s.music : mode === "tie" ? s.tieMusic : null;
+        const trend = mode === "trend" ? this.currentTrend() : null;
+        const track = trend || (mode === "lead" ? s.music : mode === "tie" ? s.tieMusic : null);
         return {
-          mode, url: track?.url || "", title: track?.title || "", loopMs: (track || s.music).durationMs, epoch: st.loopEpoch,
+          mode, trend: trend ? { id: trend.id, title: trend.title } : null, url: track?.url || "", title: track?.title || "", loopMs: (track || s.music).durationMs, epoch: st.loopEpoch,
           playing: Boolean(track?.url) && st.running && st.phase !== "paused", volume: s.volume, offsetMs: s.syncOffsetMs, sfxVolume: s.sfxVolume,
         };
       })(),
       champion: st.champion,
       dances: s.dances,
       // Coreografías (tramos de emotes) de la canción del líder y la de empate; el juego las baila.
-      choreo: { lead: s.music.choreo || [], tie: s.tieMusic.choreo || [], fade: s.fadeSeconds },
+      choreo: { lead: s.music.choreo || [], tie: s.tieMusic.choreo || [], trend: this.currentTrend() ? trendChoreo(this.currentTrend()) : [], fade: s.fadeSeconds,
+        preload: [...new Set(s.trends.filter(trendReady).flatMap((t) => trendChoreo(t).map((g) => g.anim)))] },
       dancers: st.dancers.map((d, i) => (d ? { ...this.publicEntry(d, i), pose: poses[i] } : null)),
       queue: st.queue.map((e) => this.publicEntry(e)),
       dj: st.dj,
@@ -380,6 +420,7 @@ export class DanceShow {
     this.state.links[tt.id] = { rid: user.userId, name: user.name, avatar: user.avatar || null };
     this.db.prepare("UPDATE dance_donors SET roblox_id = ?, roblox_name = ? WHERE tiktok_id = ?").run(user.userId, user.name, tt.id);
     this.state.queue.push(entry);
+    this.lastJoinAt = this.now();
     this.fillSlots();
     const slot = this.state.dancers.findIndex((d) => d?.rid === entry.rid);
     this.recomputeDj();
@@ -520,9 +561,9 @@ export class DanceShow {
 
   // ---------- controles del dueño ----------
   updateSettings(patch) {
-    const prevTracks = JSON.stringify([this.settings.music, this.settings.tieMusic]);
+    const prevTracks = JSON.stringify([this.settings.music, this.settings.tieMusic, this.currentTrend()]);
     this.settings = cleanSettings({ ...this.settings, ...patch, overlayKey: this.settings.overlayKey }, this.settings);
-    if (prevTracks !== JSON.stringify([this.settings.music, this.settings.tieMusic])) this.state.loopEpoch = this.now();
+    if (prevTracks !== JSON.stringify([this.settings.music, this.settings.tieMusic, this.currentTrend()])) this.state.loopEpoch = this.now();
     this.recomputeDj();
     this.changed({ type: "settings" });
     return this.settings;
@@ -535,6 +576,7 @@ export class DanceShow {
       case "start":
         st.running = true;
         st.nextStartAt = 0;   // el dueño dio Iniciar: sin pausa
+        this.lastJoinAt = now;
         if (st.phase === "off") { st.phase = "waiting"; st.loopEpoch = now; }
         this.fillSlots();
         this.changed({ type: "start" });
@@ -578,6 +620,21 @@ export class DanceShow {
         if (st.phase !== "result") return { ok: false, error: "no_result" };
         this.rotate();
         return { ok: true };
+      // El dueño pide ya el aviso "escribe tu usuario de Roblox".
+      case "prompt":
+        this.lastPromptAt = now;
+        this.notify({ type: "prompt", queue: st.queue.length });
+        return { ok: true };
+      // Cambiar el trend de la ronda en curso (o el de la próxima si no hay ronda). id vacío = al azar.
+      case "setTrend": {
+        const id = cleanText(String(args.id ?? ""), 16);
+        const t = id ? this.settings.trends.find((x) => x.id === id && trendReady(x)) : null;
+        if (id && !t) return { ok: false, error: "not_found" };
+        st.trend = t ? t.id : this.pickTrend();
+        st.loopEpoch = now;
+        this.changed({ type: "trend", trend: this.currentTrend()?.title || null });
+        return { ok: true };
+      }
       case "restartMusic":
         st.loopEpoch = now;
         this.changed({ type: "music" });
@@ -657,8 +714,9 @@ export class DanceShow {
     for (const d of st.dancers) { d.score = 0; d.scoreAt = 0; }
     st.result = null;
     st.phase = "round";
+    st.trend = this.pickTrend();   // trend al azar de esta ronda (null si no hay)
     st.loopEpoch = now;   // la canción arranca con la ronda
-    this.changed({ type: "round_start", n: st.round.n });
+    this.changed({ type: "round_start", n: st.round.n, trend: this.currentTrend()?.title || null });
     return true;
   }
 
@@ -737,6 +795,12 @@ export class DanceShow {
       if (!d || d.state !== "loading") continue;
       if (!this.gameAlive() && now - (d.loadingSince || 0) > 3000) this.gameLoaded({ rid: d.rid, ok: true });
       else if (this.gameAlive() && now - (d.loadingSince || 0) > LOAD_TIMEOUT_MS) this.gameLoaded({ rid: d.rid, ok: false, reason: "timeout" });
+    }
+    // Hace rato que nadie nuevo escribe su usuario: las pantallas lo piden (cada promptSeconds).
+    const every = this.settings.promptSeconds * 1000;
+    if (st.running && every > 0 && now - this.lastJoinAt >= every && now - this.lastPromptAt >= every) {
+      this.lastPromptAt = now;
+      this.notify({ type: "prompt", queue: st.queue.length });
     }
     if (!this.gameAlive() && this.gameSeenAt && !this.wasDead) { this.wasDead = true; this.changed({ type: "game", alive: false }); }
     if (this.gameAlive()) this.wasDead = false;
