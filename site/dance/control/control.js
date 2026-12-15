@@ -303,7 +303,7 @@
   // Planos y efectos del juego. Clic en un plano = modo manual con ese plano. Teclas: 1-9/0 planos,
   // A director automático, S sacudida, Z golpe de zoom, X giro (si no estás escribiendo).
   const SHOT_LIST = [["wide", "🌄", "General"], ["leader", "🔥", "El que gana"], ["dj", "🎧", "DJ"], ["d1", "💗", "Bailarín 1"], ["d2", "💙", "Bailarín 2"], ["d3", "🧡", "Bailarín 3"],
-    ["orbit", "🌀", "Órbita"], ["sweep", "↔️", "Barrido"], ["dolly", "🎞️", "Acercamiento"], ["low", "🦶", "Contrapicado"], ["top", "🦅", "Desde arriba"], ["custom", "🕹️", "Libre"]];
+    ["orbit", "🌀", "Órbita"], ["sweep", "↔️", "Barrido"], ["dolly", "🎞️", "Acercamiento"], ["low", "🦶", "Contrapicado"], ["custom", "🕹️", "Libre"]];
   const camButtons = [];
   const camInputs = {};
   let camTimer = 0;
