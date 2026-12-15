@@ -301,7 +301,7 @@
 
   // ---------- Cámara ----------
   // Planos y efectos del juego. Clic en un plano = modo manual con ese plano. Teclas: 1-9/0 planos,
-  // A director automático, S sacudida, Z golpe de zoom, X giro (si no estás escribiendo).
+  // C director suave, A director dinámico, S sacudida, Z golpe de zoom, X giro (si no estás escribiendo).
   const SHOT_LIST = [["wide", "🌄", "General"], ["leader", "🔥", "El que gana"], ["dj", "🎧", "DJ"], ["d1", "💗", "Bailarín 1"], ["d2", "💙", "Bailarín 2"], ["d3", "🧡", "Bailarín 3"],
     ["orbit", "🌀", "Órbita"], ["sweep", "↔️", "Barrido"], ["dolly", "🎞️", "Acercamiento"], ["low", "🦶", "Contrapicado"], ["custom", "🕹️", "Libre"]];
   const camButtons = [];
@@ -319,7 +319,7 @@
   function paintCamera() {
     const c = S?.camera;
     if (!c) return;
-    for (const b of camButtons) b.classList.toggle("is-on", c.mode === "manual" ? b.dataset.shot === c.shot : b.dataset.shot === "auto");
+    for (const b of camButtons) b.classList.toggle("is-on", c.mode === "manual" ? b.dataset.shot === c.shot : b.dataset.shot === c.mode);
     for (const [k, i] of Object.entries(camInputs)) {
       if (document.activeElement === i) continue;
       if (i.type === "checkbox") i.checked = Boolean(c[k]); else if (String(i.value) !== String(c[k])) i.value = c[k];
@@ -336,9 +336,11 @@
     return el("label", { class: "slider" }, el("span", {}, label), i, out);
   }
   function cameraPanel(compact) {
-    const autoBtn = el("button", { type: "button", class: "shot shot--auto", "data-shot": "auto", onclick: () => sendCamera({ mode: "auto" }, true) }, el("b", {}, "🤖"), "Director automático");
-    camButtons.push(autoBtn);
-    const shots = el("div", { class: "shots" }, autoBtn, ...SHOT_LIST.map(([k, ico, label], n) => {
+    // Dos directores: suave (planos abiertos, enfoques medidos) y dinámico (cambia de plano seguido).
+    const calmBtn = el("button", { type: "button", class: "shot shot--auto", "data-shot": "calm", title: "Tecla C", onclick: () => sendCamera({ mode: "calm" }, true) }, el("b", {}, "🌿"), "Director suave");
+    const autoBtn = el("button", { type: "button", class: "shot shot--auto", "data-shot": "auto", title: "Tecla A", onclick: () => sendCamera({ mode: "auto" }, true) }, el("b", {}, "🤖"), "Director dinámico");
+    camButtons.push(calmBtn, autoBtn);
+    const shots = el("div", { class: "shots" }, calmBtn, autoBtn, ...SHOT_LIST.map(([k, ico, label], n) => {
       const b = el("button", { type: "button", class: "shot", "data-shot": k, title: n < 10 ? `Tecla ${(n + 1) % 10}` : "", onclick: () => sendCamera({ mode: "manual", shot: k }, true) }, el("b", {}, ico), label);
       camButtons.push(b);
       return b;
@@ -361,7 +363,7 @@
     };
     return [
       el("div", { class: "col" },
-        box("🎬 Planos", el("p", { class: "muted" }, "Toca un plano y la cámara del juego va ahí (modo manual). «Director automático» cambia de plano solo según la ronda. Teclas: 1–9 y 0 planos, A automático, S sacudida, Z zoom, X giro."), shots),
+        box("🎬 Planos", el("p", { class: "muted" }, "Toca un plano y la cámara del juego va ahí (modo manual). «Director suave» casi siempre usa planos abiertos (general, acercamiento, órbita, barrido) y enfoca de vez en cuando: al bailarín que sube, a cada uno de dos empatados, al DJ a mitad de la ronda o cuando cambia. «Director dinámico» cambia de plano seguido. Teclas: 1–9 y 0 planos, C suave, A dinámico, S sacudida, Z zoom, X giro."), shots),
         box("✨ Efectos al momento", fx,
           el("label", { class: "check" }, reactive, " Reacciones automáticas: plano del DJ cuando cambia, del nuevo líder, del ganador y al empezar la ronda"))),
       el("div", { class: "col" },
@@ -380,6 +382,7 @@
     const n = "1234567890".indexOf(k);
     if (n >= 0) sendCamera({ mode: "manual", shot: SHOT_LIST[n][0] }, true);
     else if (k === "a") sendCamera({ mode: "auto" }, true);
+    else if (k === "c") sendCamera({ mode: "calm" }, true);
     else if (k === "s") camCue("shake")();
     else if (k === "z") camCue("punch")();
     else if (k === "x") camCue("spin", { ms: 5000 })();

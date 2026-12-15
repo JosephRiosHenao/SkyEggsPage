@@ -100,16 +100,17 @@ export const trendReady = (t) => Boolean(t && t.enabled && t.url && (t.anim || t
 export const trendChoreo = (t) => (t.choreo.length ? t.choreo
   : [{ from: 0, to: Math.round(t.durationMs / 10) / 100, anim: t.anim, offset: t.offset, speed: t.speed, label: t.title }]);
 
-// Cámara del juego (la mueve el cliente de Roblox). auto = director automático (cambia de plano solo);
+// Cámara del juego (la mueve el cliente de Roblox). calm = director suave (casi siempre planos abiertos y
+// enfoques medidos: empate, DJ a mitad de ronda, bailarín que entra); auto = director dinámico (cambia de plano solo);
 // manual = el plano que elige el dueño. reactive = planos automáticos al cambiar el DJ, el líder o al ganar.
 export const SHOTS = ["wide", "dj", "leader", "d1", "d2", "d3", "orbit", "low", "dolly", "sweep", "custom"];
 export const CAM_TARGETS = ["stage", "dj", "leader", "d1", "d2", "d3"];
 export const CAM_CUES = ["dj", "leader", "winner", "round", "shake", "punch", "spin", "d1", "d2", "d3"];
-export const CAMERA_DEFAULTS = Object.freeze({ mode: "auto", shot: "wide", target: "stage", yaw: 0, pitch: 12, dist: 12, height: 0, fov: 60, zoom: 1, smooth: 0.6, every: 8, reactive: true });
+export const CAMERA_DEFAULTS = Object.freeze({ mode: "calm", shot: "wide", target: "stage", yaw: 0, pitch: 12, dist: 12, height: 0, fov: 60, zoom: 1, smooth: 0.6, every: 8, reactive: true });
 export function cleanCamera(c, base = CAMERA_DEFAULTS) {
   const v = { ...base, ...(c || {}) };
   return {
-    mode: v.mode === "manual" ? "manual" : "auto",
+    mode: ["auto", "calm", "manual"].includes(v.mode) ? v.mode : base.mode,
     shot: SHOTS.includes(v.shot) ? v.shot : base.shot,
     target: CAM_TARGETS.includes(v.target) ? v.target : base.target,
     yaw: num(v.yaw, -180, 180, 0, 1), pitch: num(v.pitch, -30, 80, 12, 1), dist: num(v.dist, 3, 60, 12, 0.5),
@@ -440,7 +441,7 @@ export class DanceShow {
   cue(type, { slot = null, ms = 4000, auto = false } = {}) {
     if (!CAM_CUES.includes(type)) return false;
     if (auto && !this.state.camera.reactive) return false;
-    this.state.camCue = { id: newId().slice(0, 8), type, slot: slot ?? null, ms: clampInt(ms, 500, 20_000, 4000) };
+    this.state.camCue = { id: newId().slice(0, 8), type, slot: slot ?? null, ms: clampInt(ms, 500, 20_000, 4000), auto };
     return true;
   }
 
