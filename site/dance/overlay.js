@@ -54,11 +54,16 @@
     T.groups = [0, 1, 2].map((i) => {
       const gift = el("span", { class: "grp__gift" });
       const donors = el("span", { class: "grp__donors" });
-      const g = el("div", { class: `grp grp--${COLORS[i]}` }, gift, donors);
+      // En un desempate, el que va atrás también tiene su llamada: «¡Entra a la pelea!».
+      const chance = el("span", { class: "grp__chance" }, "¡ENTRA A LA PELEA!");
+      const g = el("div", { class: `grp grp--${COLORS[i]}` }, gift, donors, chance);
       Object.assign(g, { gift, donors, giftKey: "" });
       T.under.append(g);
       return g;
     });
+    // Desempate: cartel junto a la ronda cuando 2 (o 3) van iguales con puntos.
+    T.duel = el("div", { class: "top__duel" }, "⚔️ ¡DESEMPATE! ⚔️");
+    T.round.append(T.duel);   // al lado del cartel de la ronda: no tapa la barra ni los nombres
     T.root.append(T.round, T.names, T.bar, T.under, el("div", { class: "top__foot" }, T.timer, T.dj), T.flash);
     stage.append(T.root);
   }
@@ -114,6 +119,17 @@
       if (grp.giftKey !== gk) { grp.giftKey = gk; grp.gift.replaceChildren(giftImg(g, "grp__ico")); }
       renderDonors(grp, d?.top || [], i);
     });
+    // Desempate: los empatados laten enfrentados y el que va atrás invita a donarle para entrar.
+    const duel = isDuel(s);
+    const maxS = Math.max(...scores);
+    s.dancers.forEach((d, i) => {
+      const inDuel = duel && d && (d.score || 0) === maxS;
+      T.segs[i].classList.toggle("is-duel", Boolean(inDuel));
+      T.segs[i].classList.toggle("is-chance", Boolean(duel && d && !inDuel));
+      T.groups[i].classList.toggle("is-chance", Boolean(duel && d && !inDuel));
+      T.cols[i].classList.toggle("is-duel", Boolean(inDuel));
+    });
+    T.root.classList.toggle("is-duel", duel);
     // DJ: foto de TikTok (o la de Roblox si no tiene) + nombre.
     const djKey = s.dj ? `${s.dj.name}|${s.dj.avatar}` : "";
     if (T.dj.dataset.key !== djKey) {
@@ -335,9 +351,22 @@
   ];
   let promptN = 0;
 
-  // Cambios que se notan comparando estados (nuevo líder, entradas al escenario).
+  // Empate con puntos en plena ronda (2 o 3 iguales arriba).
+  function isDuel(s) {
+    if (s.phase !== "round") return false;
+    const sc = s.dancers.map((d) => d?.score || 0);
+    const max = Math.max(...sc);
+    return max > 0 && sc.filter((x) => x === max).length >= 2;
+  }
+
+  // Cambios que se notan comparando estados (nuevo líder, entradas al escenario, desempate).
   function diff(s) {
     if (!prev) return;
+    if (isDuel(s) && !isDuel(prev)) {
+      const behind = s.dancers.some((d) => d && (d.score || 0) < Math.max(...s.dancers.map((x) => x?.score || 0)));
+      topFlash(behind ? "⚔️ ¡EMPATE! ¡DESEMPÁTALO… O METE AL TERCERO!" : "⚔️ ¡TRIPLE EMPATE! ¡DESEMPÁTALO!", "flash--duel");
+      play("move");
+    }
     const leadNow = s.dancers.findIndex((d) => d?.pose === "lead");
     const leadBefore = prev.dancers.findIndex((d) => d?.pose === "lead");
     if (s.phase === "round" && leadNow >= 0 && leadNow !== leadBefore) {

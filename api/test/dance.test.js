@@ -343,6 +343,8 @@ test("entre rondas no hay silencio: suena la de empate mientras el show está en
 
 test("cámara: ajustes limpios, planos momentáneos y reacciones automáticas (DJ nuevo, ganador)", async () => {
   const { show, adv } = make();
+  assert.equal(show.snapshot().camera.mode, "calm", "por defecto, el director suave");
+  assert.equal(show.action("camera", { camera: { mode: "nada" } }).camera.mode, "calm");
   let r = show.action("camera", { camera: { mode: "manual", shot: "orbit", fov: 500, yaw: 45, bad: 1 } });
   assert.equal(r.camera.mode, "manual"); assert.equal(r.camera.shot, "orbit"); assert.equal(r.camera.fov, 100); assert.equal(r.camera.yaw, 45);
   assert.equal(show.action("camera", { camera: { shot: "nada" } }).camera.shot, "orbit", "plano inválido no cambia");
