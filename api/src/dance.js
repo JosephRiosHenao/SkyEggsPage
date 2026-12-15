@@ -102,7 +102,7 @@ export const trendChoreo = (t) => (t.choreo.length ? t.choreo
 
 // Cámara del juego (la mueve el cliente de Roblox). auto = director automático (cambia de plano solo);
 // manual = el plano que elige el dueño. reactive = planos automáticos al cambiar el DJ, el líder o al ganar.
-export const SHOTS = ["wide", "dj", "leader", "d1", "d2", "d3", "orbit", "top", "low", "dolly", "sweep", "custom"];
+export const SHOTS = ["wide", "dj", "leader", "d1", "d2", "d3", "orbit", "low", "dolly", "sweep", "custom"];
 export const CAM_TARGETS = ["stage", "dj", "leader", "d1", "d2", "d3"];
 export const CAM_CUES = ["dj", "leader", "winner", "round", "shake", "punch", "spin", "d1", "d2", "d3"];
 export const CAMERA_DEFAULTS = Object.freeze({ mode: "auto", shot: "wide", target: "stage", yaw: 0, pitch: 12, dist: 12, height: 0, fov: 60, zoom: 1, smooth: 0.6, every: 8, reactive: true });
