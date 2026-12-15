@@ -118,6 +118,12 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
   const routes = {
     "GET /api/dance/state": (req, url) => { const who = viewer(req, url); return who === "owner" ? ownerView() : show.snapshot(); },
     "GET /api/mod/dance": (req) => { requireAdmin(req); return ownerView(); },
+    // Métricas guardadas (ganadores, donadores, regalos, trends, lives). ?days=0 = desde siempre.
+    "GET /api/mod/dance/stats": (req, url) => {
+      requireAdmin(req);
+      const days = Math.min(3650, Math.max(0, Math.round(Number(url.searchParams.get("days") ?? 30)) || 0));
+      return show.stats({ days });
+    },
     "POST /api/mod/dance/settings": async (req) => {
       checkOrigin(req); requireAdmin(req);
       const body = await readJson(req, 200_000);

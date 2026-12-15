@@ -58,13 +58,17 @@ body { font-family: var(--body); font-weight: 800; color: #fff; -webkit-font-smo
 .name--pink { color: var(--pink-l); } .name--pink .name__img { border-color: var(--pink); }
 .name--blue { color: var(--blue-l); } .name--blue .name__img { border-color: var(--blue); }
 .name--orange { color: var(--orange-l); } .name--orange .name__img { border-color: var(--orange); }
-.name__crown { position: absolute; left: 50%; top: -.95em; font-size: .9em; opacity: 0; transform: translate(-50%, 6px) scale(.4); transition: all .45s cubic-bezier(.2,.9,.25,1.4); }
 .name.is-lead { transform: scale(1.12); }
-.name.is-lead .name__crown { opacity: 1; transform: translate(-50%, 0); animation: bob 1s ease-in-out infinite; }
+/* Líder: nombre dorado con brillo que recorre las letras (sin corona). */
+.name.is-lead .name__label { background: linear-gradient(100deg, #b8860b 0%, #ffd23f 25%, #fff6c4 45%, #ffd23f 60%, #e0a100 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 .06em 0 #7a4d00) drop-shadow(0 0 .25em rgba(255,210,63,.9)); animation: goldshine 1.6s linear infinite, goldpop 1.2s ease-in-out infinite; display: inline-block; }
+@keyframes goldshine { to { background-position: -250% 0; } }
+@keyframes goldpop { 50% { transform: scale(1.08) rotate(-1.5deg); } }
+/* DJ: nombre arcoíris que se mueve. */
+.dj__name { background: linear-gradient(90deg, #ff3b3b, #ff9f1a, #ffe23f, #3fdc5a, #2fa8ff, #8a5bff, #ff4fd8, #ff3b3b); background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 .05em 0 rgba(0,0,0,.55)) drop-shadow(0 0 .2em rgba(255,255,255,.5)); animation: rainbow 2.4s linear infinite; }
+@keyframes rainbow { to { background-position: 300% 0; } }
 .name.is-back { opacity: .72; transform: scale(.94); }
 .name.is-empty { opacity: .8; font-size: calc(var(--u) * 2.4); }
 .name.is-loading .name__label::after { content: " …"; }
-@keyframes bob { 50% { transform: translate(-50%, -4px) rotate(-10deg); } }
 
 .top__bar { display: flex; height: calc(var(--u) * 8.5); border-radius: 999px; box-shadow: 0 0 0 3px #fff, 0 6px 0 3px rgba(0,0,0,.35), 0 0 22px rgba(0,0,0,.35); background: #fff; gap: 3px; }
 .seg { position: relative; flex: 1 1 0; display: flex; align-items: center; justify-content: center; transition: flex-grow .7s cubic-bezier(.2,.9,.25,1.1); min-width: 0; }

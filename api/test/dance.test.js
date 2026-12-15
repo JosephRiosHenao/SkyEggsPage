@@ -261,7 +261,7 @@ test("ajustes: valores fuera de rango se corrigen y la clave del overlay se cons
   assert.match(s.overlayKey, /^[a-f0-9]{32}$/);
 });
 
-test("trends: cada ronda elige uno al azar (distinto del anterior) y la canción no se reinicia al cambiar el líder", async () => {
+test("trends: cada ronda elige uno al azar; suena solo si alguien va ganando (empate = música de empate) y no se reinicia al cambiar el líder", async () => {
   const { show, adv } = make();
   show.updateSettings({ resultSeconds: 3, breakSeconds: 0, trends: [
     { id: "a", title: "Trend A", url: "/api/dance/music/a.mp3", durationMs: 15_000, anim: "111" },
@@ -272,15 +272,25 @@ test("trends: cada ronda elige uno al azar (distinto del anterior) y la canción
   show.action("start"); ready(show);
   const first = show.state.trend;
   assert.ok(["a", "b"].includes(first), "el que no tiene emote no se usa");
-  const snap = show.snapshot();
-  assert.equal(snap.music.mode, "trend");
+  let snap = show.snapshot();
+  assert.equal(snap.music.mode, "tie", "nadie va ganando todavía: suena la de empate");
   assert.equal(snap.choreo.trend.length, first === "a" ? 1 : 2);
   if (first === "a") assert.deepEqual(snap.choreo.trend[0], { from: 0, to: 15, anim: "111", offset: 0, speed: 1, label: "Trend A" });
+  adv(1000);
+  show.onGift({ tiktokId: "x", nick: "x", giftName: "Rose", diamonds: 1, count: 1 });   // alice va ganando
+  assert.deepEqual(show.poses(), ["lead", "back", "back"]);
+  snap = show.snapshot();
+  assert.equal(snap.music.mode, "trend", "alguien va ganando: suena el trend");
+  assert.equal(snap.camCue.type, "leader");
   const epoch = show.state.loopEpoch;
   adv(1000);
-  show.onGift({ tiktokId: "x", nick: "x", giftName: "Rose", diamonds: 1, count: 1 });   // bob... alice va ganando
-  assert.equal(show.state.loopEpoch, epoch, "cambia el líder pero la canción sigue");
-  assert.deepEqual(show.poses(), ["lead", "back", "back"]);
+  show.onGift({ tiktokId: "y", nick: "y", giftName: "GG", diamonds: 1, count: 2 });   // bob pasa adelante
+  assert.deepEqual(show.poses(), ["back", "lead", "back"]);
+  assert.equal(show.state.loopEpoch, epoch, "cambia el líder pero el trend sigue");
+  show.onGift({ tiktokId: "x", nick: "x", giftName: "Rose", diamonds: 1, count: 1 });   // 2-2: empate
+  assert.equal(show.snapshot().music.mode, "tie", "en empate no suena el trend");
+  assert.deepEqual(show.poses(), ["dance", "dance", "back"]);
+  show.onGift({ tiktokId: "x", nick: "x", giftName: "Rose", diamonds: 1, count: 1 });
   adv(60_000); show.tick(); adv(3000); show.tick(); ready(show); show.tick();
   assert.equal(show.state.phase, "round");
   assert.notEqual(show.state.trend, first, "la ronda siguiente cambia de trend");
@@ -312,4 +322,68 @@ test("aviso 'escribe tu usuario': solo si hace rato que nadie nuevo entra", asyn
   show.updateSettings({ promptSeconds: 0 });
   adv(100_000); show.tick();
   assert.equal(prompts.length, 2);
+});
+
+test("entre rondas no hay silencio: suena la de empate mientras el show está encendido", async () => {
+  const { show, adv } = make();
+  show.updateSettings({ resultSeconds: 3, breakSeconds: 5, tieMusic: { url: "/api/dance/music/bbbbbbbbbbbbbbbbbbbbbbbb.mp3", durationMs: 4000 } });
+  for (const [i, n] of ["alice_1", "bob", "carla"].entries()) await chat(show, `t${i}`, n);
+  show.action("start");
+  assert.equal(show.snapshot().music.mode, "tie", "esperando bailarines");
+  ready(show);
+  show.action("endRound");
+  assert.equal(show.snapshot().music.mode, "tie", "anuncio sin ganador");
+  adv(3000); show.tick();
+  assert.equal(show.state.phase, "waiting");
+  const m = show.snapshot().music;
+  assert.equal(m.mode, "tie"); assert.equal(m.playing, true, "la pausa entre rondas también suena");
+  show.action("stop");
+  assert.equal(show.snapshot().music.mode, null);
+});
+
+test("cámara: ajustes limpios, planos momentáneos y reacciones automáticas (DJ nuevo, ganador)", async () => {
+  const { show, adv } = make();
+  let r = show.action("camera", { camera: { mode: "manual", shot: "orbit", fov: 500, yaw: 45, bad: 1 } });
+  assert.equal(r.camera.mode, "manual"); assert.equal(r.camera.shot, "orbit"); assert.equal(r.camera.fov, 100); assert.equal(r.camera.yaw, 45);
+  assert.equal(show.action("camera", { camera: { shot: "nada" } }).camera.shot, "orbit", "plano inválido no cambia");
+  assert.equal(show.action("camCue", { type: "volar" }).ok, false);
+  show.action("camCue", { type: "shake", ms: 1500 });
+  assert.equal(show.snapshot().camCue.type, "shake");
+  // DJ nuevo: plano del DJ.
+  for (const [i, n] of ["alice_1", "bob", "carla", "dani"].entries()) await chat(show, `t${i}`, n);
+  show.action("start"); ready(show);
+  show.onGift({ tiktokId: "t3", nick: "t3", giftName: "Galaxy", diamonds: 1000, count: 1 });
+  assert.equal(show.snapshot().camCue.type, "dj");
+  // Sin reacciones: no cambia solo.
+  show.action("camera", { camera: { reactive: false } });
+  const id = show.snapshot().camCue.id;
+  show.onGift({ tiktokId: "f", giftName: "Rose", diamonds: 1, count: 3 });
+  assert.equal(show.snapshot().camCue.id, id);
+  show.action("camera", { camera: { reactive: true } });
+  adv(60_000); show.tick();
+  assert.equal(show.snapshot().camCue.type, "winner"); assert.equal(show.snapshot().camCue.slot, 0);
+});
+
+test("métricas: se guardan para siempre (ganadores, donadores, regalos, lives) y no se borran al reiniciar el DJ", async () => {
+  const { show, adv } = make();
+  show.updateSettings({ resultSeconds: 3, breakSeconds: 0 });
+  for (const [i, n] of ["alice_1", "bob", "carla", "dani"].entries()) await chat(show, `t${i}`, n);
+  show.action("start"); ready(show);
+  show.onGift({ tiktokId: "f", nick: "Fan", giftName: "Rose", diamonds: 1, count: 5 });
+  show.onGift({ tiktokId: "g", nick: "Gaby", giftName: "GG", diamonds: 1, count: 2 });
+  show.action("fakeGift", { slot: 2, count: 100 });
+  await chat(show, "f", "hola a todos");
+  adv(60_000); show.tick();
+  show.action("resetDj");
+  const st = show.stats({ days: 0 });
+  assert.equal(st.totals.rounds, 1); assert.equal(st.totals.sessions, 1);
+  assert.equal(st.totals.coins, 7, "las donaciones falsas no cuentan");
+  assert.equal(st.winners[0].name, "carla", "la falsa sí mueve la ronda");
+  assert.equal(st.donors[0].nick, "Fan"); assert.equal(st.donors[0].coins, 5);
+  assert.ok(st.chatters.find((c) => c.id === "f").comments >= 1);
+  assert.equal(st.gifts[0].name, "Rose");
+  const alice = st.dancers.find((d) => d.name === "alice_1");
+  assert.equal(alice.points, 5); assert.equal(alice.rounds, 1);
+  show.action("stop");
+  assert.ok(show.stats().sessions[0].endedAt);
 });
