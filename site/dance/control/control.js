@@ -263,11 +263,14 @@
     const f = ui.musicFile.files[0];
     if (!f) return;
     flash("Subiendo canción…", "warn");
-    const dur = await new Promise((resolve) => {
-      const a = new Audio(); a.preload = "metadata";
-      a.onloadedmetadata = () => resolve(a.duration); a.onerror = () => resolve(0);
-      a.src = URL.createObjectURL(f);
-    });
+    // Duración con Web Audio (decodifica el archivo en memoria): un <audio> con blob: lo bloquea la CSP.
+    const dur = await (async () => {
+      try {
+        const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100);
+        const buf = await ctx.decodeAudioData(await f.arrayBuffer());
+        return buf.duration;
+      } catch { return 0; }
+    })();
     const out = await act(null, () => api("/api/mod/dance/music", undefined, f.type ? f : new Blob([f], { type: "audio/mpeg" })));
     if (!out?.url) return;
     ui.musicUrl.value = out.url;
