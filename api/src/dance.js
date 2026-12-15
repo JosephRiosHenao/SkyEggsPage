@@ -41,8 +41,8 @@ export const DEFAULTS = Object.freeze({
   music: { url: "", title: "", durationMs: 10_000 },
   tieMusic: { url: "", title: "", durationMs: 10_000 },
   // Trends: canciones con su propio emote. Si hay alguno, cada ronda elige uno al azar (distinto
-  // del anterior si hay más de uno) y TODA la ronda suena esa canción con ese baile, sincronizados
-  // (líder y empatados bailan el trend; los que van perdiendo, el emote triste). Sin trends: music/tieMusic.
+  // del anterior si hay más de uno). El trend suena SOLO mientras alguien va ganando (lo baila el líder,
+  // sin reiniciarse cuando cambia el líder); en empate suenan tieMusic y el baile de empate. Sin trends: music/tieMusic.
   trends: [],
   promptSeconds: 60,      // sin nadie nuevo en la fila este tiempo → aviso "escribe tu usuario" (0 = nunca)
   volume: 0.8,
@@ -79,6 +79,7 @@ const cleanTrack = (t, base) => ({
   title: cleanText(t?.title ?? base.title, 80),
   durationMs: clampInt(t?.durationMs ?? base.durationMs, 1000, 600_000, DEFAULTS.music.durationMs),
   choreo: cleanChoreo(t?.choreo ?? base.choreo ?? []),
+  gain: num(t?.gain ?? base.gain ?? 1, 0.1, 3, 1),   // volumen propio (encima de la normalización automática)
 });
 
 // Trend: canción + emote (o coreografía por tramos si quieres cambiar de emote dentro de la canción).
@@ -98,6 +99,24 @@ export const trendReady = (t) => Boolean(t && t.enabled && t.url && (t.anim || t
 // Tramos que baila el juego: la coreografía si la tiene; si no, el emote en toda la canción.
 export const trendChoreo = (t) => (t.choreo.length ? t.choreo
   : [{ from: 0, to: Math.round(t.durationMs / 10) / 100, anim: t.anim, offset: t.offset, speed: t.speed, label: t.title }]);
+
+// Cámara del juego (la mueve el cliente de Roblox). auto = director automático (cambia de plano solo);
+// manual = el plano que elige el dueño. reactive = planos automáticos al cambiar el DJ, el líder o al ganar.
+export const SHOTS = ["wide", "dj", "leader", "d1", "d2", "d3", "orbit", "top", "low", "dolly", "sweep", "custom"];
+export const CAM_TARGETS = ["stage", "dj", "leader", "d1", "d2", "d3"];
+export const CAM_CUES = ["dj", "leader", "winner", "round", "shake", "punch", "spin", "d1", "d2", "d3"];
+export const CAMERA_DEFAULTS = Object.freeze({ mode: "auto", shot: "wide", target: "stage", yaw: 0, pitch: 12, dist: 12, height: 0, fov: 60, zoom: 1, smooth: 0.6, every: 8, reactive: true });
+export function cleanCamera(c, base = CAMERA_DEFAULTS) {
+  const v = { ...base, ...(c || {}) };
+  return {
+    mode: v.mode === "manual" ? "manual" : "auto",
+    shot: SHOTS.includes(v.shot) ? v.shot : base.shot,
+    target: CAM_TARGETS.includes(v.target) ? v.target : base.target,
+    yaw: num(v.yaw, -180, 180, 0, 1), pitch: num(v.pitch, -30, 80, 12, 1), dist: num(v.dist, 3, 60, 12, 0.5),
+    height: num(v.height, -5, 20, 0, 0.5), fov: num(v.fov, 20, 100, 60, 1), zoom: num(v.zoom, 0.5, 2, 1, 0.05),
+    smooth: num(v.smooth, 0, 3, 0.6, 0.05), every: num(v.every, 3, 60, 8, 1), reactive: v.reactive === undefined ? true : Boolean(v.reactive),
+  };
+}
 
 export function cleanSettings(input, base = DEFAULTS) {
   const s = input || {};
@@ -196,7 +215,32 @@ export class DanceShow {
         id TEXT PRIMARY KEY, n INTEGER, ended_at INTEGER NOT NULL, winner_id INTEGER, winner_name TEXT,
         scores TEXT NOT NULL, reward_id TEXT
       );
+      -- Métricas para siempre (no se borran con «Reiniciar DJ»): quién gana, quién dona, qué regalos, cada live.
+      CREATE TABLE IF NOT EXISTS dance_player_stats (
+        rid INTEGER PRIMARY KEY, name TEXT, rounds INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0,
+        ties INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, points INTEGER NOT NULL DEFAULT 0,
+        best_streak INTEGER NOT NULL DEFAULT 0, joins INTEGER NOT NULL DEFAULT 0, first_at INTEGER NOT NULL, last_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS dance_donor_stats (
+        tiktok_id TEXT PRIMARY KEY, nick TEXT, avatar TEXT, roblox_id INTEGER, roblox_name TEXT,
+        coins INTEGER NOT NULL DEFAULT 0, gifts INTEGER NOT NULL DEFAULT 0, events INTEGER NOT NULL DEFAULT 0,
+        comments INTEGER NOT NULL DEFAULT 0, first_at INTEGER NOT NULL, last_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS dance_gift_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, tiktok_id TEXT, nick TEXT, gift_id TEXT, gift_name TEXT,
+        count INTEGER NOT NULL, coins INTEGER NOT NULL, effect TEXT, slot INTEGER, target_rid INTEGER, round_id TEXT, session_id TEXT, fake INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS dance_gift_log_at ON dance_gift_log (at);
+      CREATE TABLE IF NOT EXISTS dance_sessions (
+        id TEXT PRIMARY KEY, started_at INTEGER NOT NULL, ended_at INTEGER, tiktok_user TEXT,
+        rounds INTEGER NOT NULL DEFAULT 0, coins INTEGER NOT NULL DEFAULT 0, gifts INTEGER NOT NULL DEFAULT 0,
+        joins INTEGER NOT NULL DEFAULT 0, comments INTEGER NOT NULL DEFAULT 0, peak_viewers INTEGER NOT NULL DEFAULT 0
+      );
     `);
+    // Columnas nuevas de dance_rounds (bases creadas antes).
+    for (const col of ["started_at INTEGER", "trend TEXT", "total_points INTEGER", "tied INTEGER", "session_id TEXT"]) {
+      try { db.exec(`ALTER TABLE dance_rounds ADD COLUMN ${col}`); } catch {}
+    }
     const row = (k) => { try { return JSON.parse(db.prepare("SELECT v FROM dance_kv WHERE k = ?").get(k)?.v || "null"); } catch { return null; } };
     this.settings = cleanSettings(row("settings") || {}, DEFAULTS);
     const st = row("state") || {};
@@ -216,6 +260,9 @@ export class DanceShow {
       champion: st.champion || null,      // { rid, name, wins }
       nextRound: st.nextRound || 1,
       trend: st.trend || null,            // id del trend de la ronda (null = canciones normales)
+      camera: cleanCamera(st.camera),
+      camCue: st.camCue || null,          // plano especial momentáneo { id, type, slot, ms }
+      session: st.session || null,        // id del live en curso (métricas)
     };
     this.lastJoinAt = this.now();         // para el aviso "escribe tu usuario"
     this.lastPromptAt = 0;
@@ -241,16 +288,17 @@ export class DanceShow {
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   // Cambió el estado: sube la versión, guarda y despierta a quien espera (juego y pantallas).
   // Qué música toca ahora: "lead:<rid>" (alguien va ganando), "tie" (empate en la ronda) o null.
+  // Con el show encendido nunca hay silencio: entre rondas (y en el empate del final) suena la de empate.
   musicKey() {
     const st = this.state;
+    if (!st.running) return null;
     const inRound = st.phase === "round" || st.phase === "result" || (st.phase === "paused" && st.paused?.from !== "waiting");
-    if (!inRound) return null;
-    // Trend: una sola canción toda la ronda (no vuelve a empezar cuando cambia el líder).
-    if (this.currentTrend()) return `trend:${st.trend}`;
+    if (!inRound) return st.phase === "waiting" ? "tie" : null;
     const poses = this.poses();
     const lead = poses.findIndex((p) => p === "lead" || p === "win");
-    if (lead >= 0) return `lead:${st.dancers[lead].rid}`;
-    return st.phase === "result" ? null : "tie";
+    // Trend: solo cuando alguien va ganando; sigue sin reiniciarse aunque cambie el líder.
+    if (lead >= 0) return this.currentTrend() ? `trend:${st.trend}` : `lead:${st.dancers[lead].rid}`;
+    return "tie";
   }
 
   changed(event = null) {
@@ -260,6 +308,14 @@ export class DanceShow {
       this.state.musicKey = key;
       if (key) this.state.loopEpoch = this.now();
     }
+    // Planos automáticos de cámara: DJ nuevo y nuevo líder.
+    const djName = this.state.dj?.isDefault ? null : this.state.dj?.name || null;
+    if (this.lastDj !== undefined && djName && djName !== this.lastDj) this.cue("dj", { ms: 5000, auto: true });
+    this.lastDj = djName;
+    const leadSlot = this.state.phase === "round" ? this.poses().indexOf("lead") : -1;
+    const leadRid = leadSlot >= 0 ? this.state.dancers[leadSlot].rid : null;
+    if (leadRid && leadRid !== this.lastLead) this.cue("leader", { slot: leadSlot, ms: 3500, auto: true });
+    this.lastLead = leadRid;
     this.version++;
     this.save();
     if (event) this.pushFeed(event);
@@ -354,12 +410,17 @@ export class DanceShow {
         const mode = st.musicKey ? st.musicKey.split(":")[0] : null;
         const trend = mode === "trend" ? this.currentTrend() : null;
         const track = trend || (mode === "lead" ? s.music : mode === "tie" ? s.tieMusic : null);
+        // preload: canciones que pueden sonar en esta ronda (la pantalla de audio las deja listas antes).
+        const next = [s.music, s.tieMusic, this.currentTrend()].filter((t) => t?.url).map((t) => t.url);
         return {
           mode, trend: trend ? { id: trend.id, title: trend.title } : null, url: track?.url || "", title: track?.title || "", loopMs: (track || s.music).durationMs, epoch: st.loopEpoch,
+          gain: track?.gain ?? 1, preload: [...new Set(next)],
           playing: Boolean(track?.url) && st.running && st.phase !== "paused", volume: s.volume, offsetMs: s.syncOffsetMs, sfxVolume: s.sfxVolume,
         };
       })(),
       champion: st.champion,
+      camera: st.camera,
+      camCue: st.camCue,
       dances: s.dances,
       // Coreografías (tramos de emotes) de la canción del líder y la de empate; el juego las baila.
       choreo: { lead: s.music.choreo || [], tie: s.tieMusic.choreo || [], trend: this.currentTrend() ? trendChoreo(this.currentTrend()) : [], fade: s.fadeSeconds,
@@ -374,11 +435,85 @@ export class DanceShow {
     };
   }
 
+  // ---------- cámara ----------
+  // Plano especial momentáneo (el cliente lo reconoce por el id nuevo). Los automáticos respetan «reactive».
+  cue(type, { slot = null, ms = 4000, auto = false } = {}) {
+    if (!CAM_CUES.includes(type)) return false;
+    if (auto && !this.state.camera.reactive) return false;
+    this.state.camCue = { id: newId().slice(0, 8), type, slot: slot ?? null, ms: clampInt(ms, 500, 20_000, 4000) };
+    return true;
+  }
+
+  // ---------- métricas (para siempre) ----------
+  metric(fn) { try { fn(); } catch (e) { this.log.warn("[dance] métrica", e.message); } }
+  bumpSession(field, n = 1) {
+    if (!this.state.session) return;
+    this.metric(() => this.db.prepare(`UPDATE dance_sessions SET ${field} = ${field} + ? WHERE id = ?`).run(n, this.state.session));
+  }
+  donorStat(tt, { coins = 0, gifts = 0, events = 0, comments = 0 } = {}) {
+    const link = this.state.links[tt.id] || null;
+    const now = this.now();
+    this.metric(() => this.db.prepare(`INSERT INTO dance_donor_stats (tiktok_id, nick, avatar, roblox_id, roblox_name, coins, gifts, events, comments, first_at, last_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(tiktok_id) DO UPDATE SET nick = COALESCE(excluded.nick, nick), avatar = COALESCE(excluded.avatar, avatar),
+      roblox_id = COALESCE(excluded.roblox_id, roblox_id), roblox_name = COALESCE(excluded.roblox_name, roblox_name), coins = coins + excluded.coins,
+      gifts = gifts + excluded.gifts, events = events + excluded.events, comments = comments + excluded.comments, last_at = excluded.last_at`)
+      .run(tt.id, tt.nick || null, tt.avatar || null, link?.rid ?? null, link?.name ?? null, coins, gifts, events, comments, now, now));
+  }
+  playerStat(e, patch) {
+    const now = this.now();
+    const f = { rounds: 0, wins: 0, ties: 0, losses: 0, points: 0, joins: 0, streak: 0, ...patch };
+    this.metric(() => this.db.prepare(`INSERT INTO dance_player_stats (rid, name, rounds, wins, ties, losses, points, best_streak, joins, first_at, last_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(rid) DO UPDATE SET name = excluded.name, rounds = rounds + excluded.rounds, wins = wins + excluded.wins,
+      ties = ties + excluded.ties, losses = losses + excluded.losses, points = points + excluded.points, joins = joins + excluded.joins,
+      best_streak = MAX(best_streak, excluded.best_streak), last_at = excluded.last_at`)
+      .run(e.rid, e.name, f.rounds, f.wins, f.ties, f.losses, f.points, f.streak, f.joins, now, now));
+  }
+  openSession() {
+    if (this.state.session) return;
+    this.state.session = newId();
+    this.metric(() => this.db.prepare("INSERT INTO dance_sessions (id, started_at, tiktok_user, peak_viewers) VALUES (?, ?, ?, ?)")
+      .run(this.state.session, this.now(), this.settings.tiktokUser || null, this.tiktok.viewers || 0));
+  }
+  closeSession() {
+    if (!this.state.session) return;
+    this.metric(() => this.db.prepare("UPDATE dance_sessions SET ended_at = ? WHERE id = ?").run(this.now(), this.state.session));
+    this.state.session = null;
+  }
+
+  // Resumen para el control (pestaña Métricas). days = 0 → desde siempre.
+  stats({ days = 30 } = {}) {
+    const since = days > 0 ? this.now() - days * 86_400_000 : 0;
+    const q = (sql, ...a) => this.db.prepare(sql).all(...a);
+    const one = (sql, ...a) => this.db.prepare(sql).get(...a);
+    const totals = {
+      ...one("SELECT COUNT(*) AS sessions, COALESCE(MAX(peak_viewers), 0) AS peakViewers, COALESCE(SUM(COALESCE(ended_at, ?) - started_at), 0) AS liveMs FROM dance_sessions WHERE started_at >= ?", this.now(), since),
+      ...one("SELECT COUNT(*) AS rounds, COALESCE(SUM(winner_id IS NULL), 0) AS draws FROM dance_rounds WHERE ended_at >= ?", since),
+      ...one("SELECT COALESCE(SUM(coins), 0) AS coins, COALESCE(SUM(count), 0) AS gifts, COUNT(DISTINCT tiktok_id) AS donors FROM dance_gift_log WHERE fake = 0 AND at >= ?", since),
+      ...one("SELECT COUNT(*) AS dancers FROM dance_player_stats WHERE last_at >= ?", since),
+    };
+    return {
+      days, totals,
+      winners: q("SELECT rid, name, wins, rounds, ties, losses, points, best_streak AS bestStreak, last_at AS lastAt FROM dance_player_stats WHERE rounds > 0 AND last_at >= ? ORDER BY wins DESC, points DESC LIMIT 15", since),
+      dancers: q("SELECT rid, name, points, rounds, joins FROM dance_player_stats WHERE last_at >= ? ORDER BY points DESC LIMIT 15", since),
+      donors: q(`SELECT g.tiktok_id AS id, MAX(g.nick) AS nick, SUM(g.coins) AS coins, SUM(g.count) AS gifts, d.roblox_name AS roblox, d.comments AS comments
+        FROM dance_gift_log g LEFT JOIN dance_donor_stats d ON d.tiktok_id = g.tiktok_id WHERE g.fake = 0 AND g.at >= ? GROUP BY g.tiktok_id ORDER BY coins DESC LIMIT 15`, since),
+      chatters: q("SELECT tiktok_id AS id, nick, comments, coins FROM dance_donor_stats WHERE comments > 0 AND last_at >= ? ORDER BY comments DESC LIMIT 10", since),
+      gifts: q("SELECT gift_name AS name, MAX(gift_id) AS id, SUM(count) AS count, SUM(coins) AS coins, COUNT(DISTINCT tiktok_id) AS donors FROM dance_gift_log WHERE fake = 0 AND at >= ? GROUP BY gift_name ORDER BY coins DESC LIMIT 15", since),
+      trends: q("SELECT trend, COUNT(*) AS rounds, ROUND(AVG(total_points), 1) AS avgPoints, SUM(winner_id IS NULL) AS draws FROM dance_rounds WHERE trend IS NOT NULL AND ended_at >= ? GROUP BY trend ORDER BY avgPoints DESC", since)
+        .map((r) => ({ ...r, title: this.settings.trends.find((t) => t.id === r.trend)?.title || r.trend })),
+      // Monedas por hora (UTC; el control la pasa a la hora de la PC).
+      byHour: q("SELECT CAST((at / 3600000) % 24 AS INTEGER) AS hourUtc, SUM(coins) AS coins, SUM(count) AS gifts FROM dance_gift_log WHERE fake = 0 AND at >= ? GROUP BY hourUtc ORDER BY hourUtc", since),
+      sessions: q("SELECT id, started_at AS startedAt, ended_at AS endedAt, rounds, coins, gifts, joins, comments, peak_viewers AS peakViewers FROM dance_sessions WHERE started_at >= ? ORDER BY started_at DESC LIMIT 15", since),
+    };
+  }
+
   // ---------- comentarios: registro de jugadores ----------
   async onChat({ tiktokId, nick, avatar, text }) {
     const tt = { id: cleanText(String(tiktokId || ""), 40), nick: cleanText(nick, 40), avatar: cleanUrl(avatar) || null };
     if (!tt.id) return { ok: false, reason: "no_user" };
     const name = parseUsername(text);
+    this.donorStat(tt, { comments: 1 });
+    this.bumpSession("comments");
     this.notify({ type: "chat", tt, text: cleanText(text, 150), username: name });
     if (!name) return { ok: false, reason: "not_username" };
     return this.register(name, tt);
@@ -421,6 +556,8 @@ export class DanceShow {
     this.db.prepare("UPDATE dance_donors SET roblox_id = ?, roblox_name = ? WHERE tiktok_id = ?").run(user.userId, user.name, tt.id);
     this.state.queue.push(entry);
     this.lastJoinAt = this.now();
+    this.playerStat(entry, { joins: 1 });
+    this.bumpSession("joins");
     this.fillSlots();
     const slot = this.state.dancers.findIndex((d) => d?.rid === entry.rid);
     this.recomputeDj();
@@ -485,6 +622,10 @@ export class DanceShow {
         effect = { type: "move", rid: e.rid, from: idx, to, front: to === 0 && giftMatches(s.frontGift, gift) };
       }
     }
+    const target = effect?.type === "vote" ? st.dancers[effect.slot] : null;
+    this.metric(() => this.db.prepare("INSERT INTO dance_gift_log (at, tiktok_id, nick, gift_id, gift_name, count, coins, effect, slot, target_rid, round_id, session_id, fake) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(now, tt.id, tt.nick || null, gift.giftId || null, gift.giftName || null, n, coins, effect?.type || null, effect?.slot ?? null, target?.rid ?? null, st.phase === "round" ? st.round.id : null, st.session, fake ? 1 : 0));
+    if (!fake) { this.donorStat(tt, { coins, gifts: n, events: 1 }); this.bumpSession("coins", coins); this.bumpSession("gifts", n); }
     const djChanged = this.recomputeDj();
     const event = { type: "gift", tt, gift, count: n, coins, effect };
     if (effect || djChanged) this.changed(event);
@@ -578,6 +719,7 @@ export class DanceShow {
         st.nextStartAt = 0;   // el dueño dio Iniciar: sin pausa
         this.lastJoinAt = now;
         if (st.phase === "off") { st.phase = "waiting"; st.loopEpoch = now; }
+        this.openSession();
         this.fillSlots();
         this.changed({ type: "start" });
         this.maybeStartRound();
@@ -610,6 +752,7 @@ export class DanceShow {
         st.paused = null;
         st.result = null;
         for (const d of st.dancers) if (d) { d.score = 0; d.scoreAt = 0; }
+        this.closeSession();
         this.changed({ type: "stop" });
         return { ok: true };
       case "endRound":    // termina la ronda ya (cuenta los puntos)
@@ -633,6 +776,17 @@ export class DanceShow {
         st.trend = t ? t.id : this.pickTrend();
         st.loopEpoch = now;
         this.changed({ type: "trend", trend: this.currentTrend()?.title || null });
+        return { ok: true };
+      }
+      // Cámara: ajustes (plano, modo, ángulos…) y planos especiales momentáneos (DJ, sacudida, giro…).
+      case "camera":
+        st.camera = cleanCamera(args.camera || {}, st.camera);
+        this.changed();
+        return { ok: true, camera: st.camera };
+      case "camCue": {
+        const type = String(args.type || "");
+        if (!this.cue(type, { slot: args.slot == null ? null : clampInt(args.slot, 0, 2, 0), ms: args.ms })) return { ok: false, error: "bad_cue" };
+        this.changed();
         return { ok: true };
       }
       case "restartMusic":
@@ -714,8 +868,8 @@ export class DanceShow {
     for (const d of st.dancers) { d.score = 0; d.scoreAt = 0; }
     st.result = null;
     st.phase = "round";
-    st.trend = this.pickTrend();   // trend al azar de esta ronda (null si no hay)
-    st.loopEpoch = now;   // la canción arranca con la ronda
+    st.trend = this.pickTrend();   // trend al azar de esta ronda (null si no hay); suena cuando alguien va ganando
+    this.cue("round", { ms: 3000, auto: true });
     this.changed({ type: "round_start", n: st.round.n, trend: this.currentTrend()?.title || null });
     return true;
   }
@@ -735,8 +889,11 @@ export class DanceShow {
     if (winner && this.settings.prizeRolls > 0) {
       try { rewardId = this.onPrize({ rid: winner.rid, name: winner.name, rolls: this.settings.prizeRolls, roundId: st.round.id }); } catch (e) { this.log.error("[dance] premio", e); }
     }
-    this.db.prepare("INSERT OR IGNORE INTO dance_rounds (id, n, ended_at, winner_id, winner_name, scores, reward_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(st.round.id || newId(), st.round.n, now, winner?.rid ?? null, winner?.name ?? null, JSON.stringify(st.dancers.map((d) => (d ? { rid: d.rid, name: d.name, score: d.score } : null))), rewardId);
+    const total = present.reduce((a, i) => a + (st.dancers[i].score || 0), 0);
+    this.db.prepare("INSERT OR IGNORE INTO dance_rounds (id, n, ended_at, winner_id, winner_name, scores, reward_id, started_at, trend, total_points, tied, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(st.round.id || newId(), st.round.n, now, winner?.rid ?? null, winner?.name ?? null, JSON.stringify(st.dancers.map((d) => (d ? { rid: d.rid, name: d.name, score: d.score } : null))), rewardId,
+        st.round.startedAt || null, this.currentTrend()?.id || null, total, max > 0 && tied.length > 1 ? 1 : 0, st.session);
+    this.bumpSession("rounds");
     // Ronda = racha del campeón: sigue subiendo mientras defienda; si lo derrocan (o nadie gana) vuelve a 1.
     const prevChamp = st.champion;
     let dethroned = null;
@@ -751,6 +908,12 @@ export class DanceShow {
       st.champion = null;
       st.nextRound = 1;
     }
+    for (const i of present) {
+      const d = st.dancers[i];
+      const won = i === winnerSlot;
+      this.playerStat(d, { rounds: 1, wins: won ? 1 : 0, ties: max > 0 && tied.includes(i) && tied.length > 1 ? 1 : 0, losses: !won && !tied.includes(i) ? 1 : 0, points: d.score || 0, streak: won ? st.champion.wins : 0 });
+    }
+    if (winner) this.cue("winner", { slot: winnerSlot, ms: 6000, auto: true });
     st.result = { winnerSlot, tied, winner: winner ? this.publicEntry(winner, winnerSlot) : null, prize: winner ? this.settings.prizeRolls : 0, endsAt: now + this.settings.resultSeconds * 1000, dethroned };
     st.phase = "result";
     this.changed({ type: "winner", slot: winnerSlot, entry: st.result.winner, prize: st.result.prize, n: st.round.n, wins: st.champion?.wins || 0, dethroned,
@@ -819,6 +982,10 @@ export class DanceShow {
   setTiktok(patch) {
     const prev = this.tiktok.state;
     this.tiktok = { ...this.tiktok, ...patch };
+    if (this.state.session && this.tiktok.viewers > (this.peakViewers || 0)) {
+      this.peakViewers = this.tiktok.viewers;
+      this.metric(() => this.db.prepare("UPDATE dance_sessions SET peak_viewers = MAX(peak_viewers, ?) WHERE id = ?").run(this.tiktok.viewers, this.state.session));
+    }
     if (patch.state && patch.state !== prev) this.changed({ type: "tiktok", state: this.tiktok.state, detail: this.tiktok.detail });
     else for (const fn of this.listeners) { try { fn("state", null); } catch {} }
   }

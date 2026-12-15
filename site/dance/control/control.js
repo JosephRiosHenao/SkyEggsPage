@@ -67,7 +67,7 @@
     ui.timer = el("span", { class: "timer" }, "");
     ui.pauseBtn = btn("⏸ Pausar", "", (b) => (S.phase === "paused" ? action("resume", {}, "Reanudado")(b) : action("pause", {}, "En pausa")(b)));
     const controls = box("🎬 Show",
-      el("p", { class: "status" }, "Estado: ", ui.phase, " ", ui.timer),
+      el("p", { class: "status" }, "Estado: ", ui.phase, " ", ui.timer, " ", ui.nowPlaying = el("span", { class: "pill pill--soft" })),
       el("div", { class: "row" },
         btn("▶ Iniciar", "btn--go", action("start", {}, "Show iniciado: la ronda arranca cuando haya 3 bailarines listos")),
         ui.pauseBtn,
@@ -175,30 +175,39 @@
         url: input({ value: t.url, placeholder: "/api/dance/music/…" }),
         title: input({ value: t.title, placeholder: "Nombre de la canción" }),
         dur: input({ value: (t.durationMs / 1000).toFixed(2), type: "number", step: "0.01", min: "1" }),
+        gain: input({ value: String(t.gain ?? 1), type: "number", step: "0.05", min: "0.1", max: "3" }),
       };
       tr.file.addEventListener("change", () => uploadMusic(tr));
       tr.choreo = choreoEditor(tr, t.choreo || []);
       return tr;
     };
     ui.tracks = { music: trackUi("music", st.music), tieMusic: trackUi("tieMusic", st.tieMusic || { url: "", title: "", durationMs: 10000 }) };
-    const trackFields = (tr, label, hint) => [el("h3", {}, label), field("Subir canción (mp3/ogg/wav, máx. 12 MB)", tr.file, hint), field("Título", tr.title), field("Duración de cada vuelta (s)", tr.dur, "Se mide sola al subirla. Pon la duración del emote si quieres que la vuelta dure lo que el baile."), field("Enlace (se llena solo)", tr.url), tr.choreo.root];
+    const trackFields = (tr, label, hint) => [el("details", { class: "fold" }, el("summary", {}, label, " · ", el("span", { class: "muted" }, tr.title.value || "sin canción")),
+      el("p", { class: "field__hint" }, hint),
+      el("div", { class: "row" }, el("label", { class: "field" }, el("span", { class: "field__hint" }, "Subir canción (mp3/ogg/wav, máx. 12 MB)"), tr.file),
+        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Título"), tr.title)),
+      el("div", { class: "row" }, el("label", { class: "field" }, el("span", { class: "field__hint" }, "Duración de la vuelta (s)"), tr.dur),
+        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Volumen propio (1 = igualado)"), tr.gain),
+        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Enlace (se llena solo)"), tr.url)),
+      tr.choreo.root)];
     ui.volume = input({ type: "range", min: "0", max: "1", step: "0.05", value: String(st.volume) });
     ui.offset = input({ type: "number", step: "10", value: String(st.syncOffsetMs), min: "-2000", max: "2000" });
     ui.previewOn = check({});
-    const music = box("🎵 Música (suena en la pantalla de audio del live, solo durante la ronda)",
-      ...trackFields(ui.tracks.music, "👑 Cuando alguien va ganando", "Suena con el baile del que va adelante y vuelve a empezar cuando cambia el líder."),
-      ...trackFields(ui.tracks.tieMusic, "🤝 Cuando van empatados", "Suena con el baile de empate (todos bailan igual)."),
+    const music = box("🎵 Canciones sin trend y volumen",
+      el("p", { class: "muted" }, "Todas las canciones se igualan de volumen solas al cargarlas. «Volumen propio» sube o baja una en especial."),
+      ...trackFields(ui.tracks.music, "🔥 Cuando alguien va ganando (si no hay trends)", "Suena con el baile del que va adelante y vuelve a empezar cuando cambia el líder."),
+      ...trackFields(ui.tracks.tieMusic, "🤝 Empate y entre rondas", "Suena en los empates, al empezar la ronda (nadie ha donado) y en la pausa entre rondas: con el show encendido nunca hay silencio."),
       field("Volumen de la música", ui.volume),
       field("Volumen de los efectos (regalos, anuncios, cuenta atrás)", ui.sfxVolume = input({ type: "range", min: "0", max: "1", step: "0.05", value: String(st.sfxVolume ?? 0.7) }), "Los efectos suenan en la pantalla de audio, a la vez que cada animación."),
       field("Ajuste fino de sincronía (ms)", ui.offset, "Si la música va antes que el baile, súbelo; si va después, bájalo. Normalmente 0."),
       el("label", { class: "check check--big" }, ui.previewOn, " 🔊 Sonar música y efectos desde esta página"),
-      el("p", { class: "muted" }, "Úsalo si TikTok LIVE Studio captura el audio de tu PC (o si la pantalla de audio no suena): deja esta pestaña abierta y marcada. No la uses a la vez que la pantalla de audio del live, o sonará doble."),
+      el("p", { class: "muted" }, "Recomendado: deja la pantalla de audio («Pantallas») como fuente Enlace en LIVE Studio con su audio activado. Si la capturas desde aquí, deja esta pestaña abierta y marcada, y no uses las dos a la vez (sonaría doble)."),
       ui.soundBox = el("div", { class: "soundbox" }));
     // Trends: varias canciones, cada una con su emote. Cada ronda toca una al azar (toda la ronda).
     ui.trendList = el("div", { class: "trends" });
     ui.trends = [];
     const trends = box("🔥 Trends (una canción con su emote por ronda)",
-      el("p", { class: "muted" }, "Sube varias canciones y ponle a cada una su emote. Cada ronda elige una al azar (distinta de la anterior) y suena TODA la ronda con ese baile sincronizado: el que va ganando y los empatados lo bailan, los demás hacen el emote triste. Con una sola, se queda esa. Sin trends se usan las dos canciones de abajo."),
+      el("p", { class: "muted" }, "Cada ronda elige uno al azar (distinto del anterior). Suena solo cuando alguien va ganando: el líder lo baila sincronizado y no se reinicia si cambia el líder. En empate suenan la música y el baile de empate."),
       ui.trendList,
       el("div", { class: "row" }, btn("+ Agregar trend", "btn--go", () => { trendCard({ enabled: true, durationMs: 10000 }).fields.file.click(); }),
         btn("🎲 Trend al azar ahora", "btn--small", action("setTrend", { id: "" }, "Trend cambiado"))));
@@ -256,10 +265,170 @@
     ui.donors = el("ol", { class: "list" });
 
     loadCatalog();
-    app.replaceChildren(
-      el("div", { class: "grid" },
-        el("div", { class: "col" }, box("✅ ¿Todo listo?", ui.checks), controls, stage, intervene, queue, box("💬 Chat y regalos en vivo", ui.feed)),
-        el("div", { class: "col" }, tiktok, links, gifts, trends, dances, music, round, saveBtn, sim, box("🏆 Últimas rondas", ui.rounds), box("💸 Quién más donó (DJ)", ui.donors))));
+    // Pestañas: cada cosa en su sitio y casi sin bajar. La pestaña abierta se recuerda.
+    ui.checksSum = el("span", { class: "pill" });
+    const checks = el("details", { class: "box fold checksbox" }, el("summary", {}, el("strong", {}, "✅ ¿Todo listo? "), ui.checksSum), ui.checks);
+    const panels = {
+      live: el("div", { class: "grid3" },
+        el("div", { class: "col" }, controls, checks, cameraPanel(true)),
+        el("div", { class: "col" }, stage, queue),
+        el("div", { class: "col" }, box("💬 Chat y regalos en vivo", ui.feed), intervene)),
+      cam: el("div", { class: "grid2" }, cameraPanel(false)),
+      music: el("div", { class: "grid2" }, el("div", { class: "col" }, trends), el("div", { class: "col" }, music, dances)),
+      rules: el("div", { class: "grid2" }, el("div", { class: "col" }, round, tiktok), el("div", { class: "col" }, gifts)),
+      stats: el("div", {}, statsPanel()),
+      screens: el("div", { class: "grid2" }, el("div", { class: "col" }, links), el("div", { class: "col" }, sim)),
+    };
+    const TABS = [["live", "🎬 En vivo"], ["cam", "🎥 Cámara"], ["music", "🎵 Música y trends"], ["rules", "⚙️ Reglas y regalos"], ["stats", "📊 Métricas"], ["screens", "🔗 Pantallas y pruebas"]];
+    const tabBtns = TABS.map(([k, label]) => el("button", { type: "button", class: "tab", "data-tab": k, onclick: () => show(k) }, label));
+    const saveBar = el("div", { class: "savebar" }, el("span", { class: "savebar__dirty" }, "● Cambios sin guardar"), saveBtn);
+    function show(k) {
+      if (!panels[k]) k = "live";
+      for (const [name, node] of Object.entries(panels)) node.hidden = name !== k;
+      tabBtns.forEach((b) => b.classList.toggle("is-on", b.dataset.tab === k));
+      saveBar.hidden = !["music", "rules"].includes(k);
+      try { localStorage.setItem("dance-tab", k); } catch {}
+      if (history.replaceState) history.replaceState(null, "", `#${k}`);
+      if (k === "stats") loadStats();
+    }
+    for (const k of ["music", "rules"]) panels[k].addEventListener("input", () => markDirty());
+    window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+    app.replaceChildren(el("nav", { class: "tabs" }, ...tabBtns), ...Object.values(panels), saveBar);
+    let first = location.hash.slice(1);
+    try { first = first || localStorage.getItem("dance-tab") || "live"; } catch {}
+    show(first);
+  }
+
+  // ---------- Cámara ----------
+  // Planos y efectos del juego. Clic en un plano = modo manual con ese plano. Teclas: 1-9/0 planos,
+  // A director automático, S sacudida, Z golpe de zoom, X giro (si no estás escribiendo).
+  const SHOT_LIST = [["wide", "🌄", "General"], ["leader", "🔥", "El que gana"], ["dj", "🎧", "DJ"], ["d1", "💗", "Bailarín 1"], ["d2", "💙", "Bailarín 2"], ["d3", "🧡", "Bailarín 3"],
+    ["orbit", "🌀", "Órbita"], ["sweep", "↔️", "Barrido"], ["dolly", "🎞️", "Acercamiento"], ["low", "🦶", "Contrapicado"], ["top", "🦅", "Desde arriba"], ["custom", "🕹️", "Libre"]];
+  const camButtons = [];
+  const camInputs = {};
+  let camTimer = 0;
+  let camPatch = {};
+  function sendCamera(patch, now = false) {
+    Object.assign(camPatch, patch);
+    if (S?.camera) Object.assign(S.camera, patch);
+    paintCamera();
+    clearTimeout(camTimer);
+    camTimer = setTimeout(() => { const p = camPatch; camPatch = {}; act(null, () => api("/api/mod/dance/action", { action: "camera", camera: p })); }, now ? 0 : 120);
+  }
+  const camCue = (type, extra = {}) => () => act(null, () => api("/api/mod/dance/action", { action: "camCue", type, ...extra }));
+  function paintCamera() {
+    const c = S?.camera;
+    if (!c) return;
+    for (const b of camButtons) b.classList.toggle("is-on", c.mode === "manual" ? b.dataset.shot === c.shot : b.dataset.shot === "auto");
+    for (const [k, i] of Object.entries(camInputs)) {
+      if (document.activeElement === i) continue;
+      if (i.type === "checkbox") i.checked = Boolean(c[k]); else if (String(i.value) !== String(c[k])) i.value = c[k];
+      i.dispatchEvent(new Event("paint"));
+    }
+  }
+  function slider(k, label, min, max, step, unit = "") {
+    const i = input({ type: "range", min: String(min), max: String(max), step: String(step), value: String(S?.camera?.[k] ?? min) });
+    const out = el("output", {}, "");
+    const show = () => { out.textContent = `${i.value}${unit}`; };
+    i.addEventListener("input", () => { show(); sendCamera({ [k]: Number(i.value) }); });
+    i.addEventListener("paint", show);
+    camInputs[k] = i; show();
+    return el("label", { class: "slider" }, el("span", {}, label), i, out);
+  }
+  function cameraPanel(compact) {
+    const autoBtn = el("button", { type: "button", class: "shot shot--auto", "data-shot": "auto", onclick: () => sendCamera({ mode: "auto" }, true) }, el("b", {}, "🤖"), "Director automático");
+    camButtons.push(autoBtn);
+    const shots = el("div", { class: "shots" }, autoBtn, ...SHOT_LIST.map(([k, ico, label], n) => {
+      const b = el("button", { type: "button", class: "shot", "data-shot": k, title: n < 10 ? `Tecla ${(n + 1) % 10}` : "", onclick: () => sendCamera({ mode: "manual", shot: k }, true) }, el("b", {}, ico), label);
+      camButtons.push(b);
+      return b;
+    }));
+    const fx = el("div", { class: "row fx" },
+      btn("💥 Sacudida", "btn--small", camCue("shake")), btn("🔍 Golpe de zoom", "btn--small", camCue("punch")),
+      btn("🔄 Giro 360°", "btn--small", camCue("spin", { ms: 5000 })), btn("🎧 Flash al DJ", "btn--small", camCue("dj", { ms: 4000 })),
+      btn("🔥 Flash al líder", "btn--small", camCue("leader", { ms: 4000 })));
+    if (compact) return box("🎥 Cámara rápida", shots, fx, el("p", { class: "muted" }, "Todo el control de la cámara está en la pestaña «Cámara»."));
+    const reactive = check({});
+    reactive.addEventListener("change", () => sendCamera({ reactive: reactive.checked }, true));
+    camInputs.reactive = reactive;
+    const target = el("select", { class: "input" }, ...[["stage", "Escenario"], ["leader", "El que gana"], ["dj", "DJ"], ["d1", "Bailarín 1"], ["d2", "Bailarín 2"], ["d3", "Bailarín 3"]].map(([v, l]) => el("option", { value: v }, l)));
+    target.addEventListener("change", () => sendCamera({ target: target.value, mode: "manual", shot: "custom" }, true));
+    camInputs.target = target;
+    const free = (k, label, min, max, step, unit) => {
+      const s = slider(k, label, min, max, step, unit);
+      s.querySelector("input").addEventListener("input", () => { if (S.camera.shot !== "custom" || S.camera.mode !== "manual") sendCamera({ mode: "manual", shot: "custom" }); });
+      return s;
+    };
+    return [
+      el("div", { class: "col" },
+        box("🎬 Planos", el("p", { class: "muted" }, "Toca un plano y la cámara del juego va ahí (modo manual). «Director automático» cambia de plano solo según la ronda. Teclas: 1–9 y 0 planos, A automático, S sacudida, Z zoom, X giro."), shots),
+        box("✨ Efectos al momento", fx,
+          el("label", { class: "check" }, reactive, " Reacciones automáticas: plano del DJ cuando cambia, del nuevo líder, del ganador y al empezar la ronda"))),
+      el("div", { class: "col" },
+        box("🕹️ Cámara libre (plano «Libre»)",
+          field("Mirar a", target),
+          free("yaw", "Giro", -180, 180, 1, "°"), free("pitch", "Altura del ángulo", -30, 80, 1, "°"), free("dist", "Distancia", 3, 60, 0.5, ""),
+          free("height", "Subir/bajar", -5, 20, 0.5, ""), free("fov", "Lente (campo de visión)", 20, 100, 1, "°")),
+        box("⚙️ Movimiento",
+          slider("zoom", "Zoom (todos los planos)", 0.5, 2, 0.05, "×"), slider("smooth", "Transición (0 = corte seco)", 0, 3, 0.05, " s"),
+          slider("every", "Director: cambiar de plano cada", 3, 60, 1, " s"))),
+    ];
+  }
+  document.addEventListener("keydown", (e) => {
+    if (!S || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
+    const k = e.key.toLowerCase();
+    const n = "1234567890".indexOf(k);
+    if (n >= 0) sendCamera({ mode: "manual", shot: SHOT_LIST[n][0] }, true);
+    else if (k === "a") sendCamera({ mode: "auto" }, true);
+    else if (k === "s") camCue("shake")();
+    else if (k === "z") camCue("punch")();
+    else if (k === "x") camCue("spin", { ms: 5000 })();
+    else return;
+    e.preventDefault();
+  });
+
+  // ---------- Métricas ----------
+  let statsDays = 30;
+  function statsPanel() {
+    ui.stats = el("div", { class: "stats" }, el("p", { class: "muted" }, "Cargando…"));
+    const range = el("select", { class: "input input--auto" }, ...[[1, "Últimas 24 h"], [7, "7 días"], [30, "30 días"], [0, "Desde siempre"]].map(([v, l]) => el("option", { value: String(v), selected: v === statsDays }, l)));
+    range.addEventListener("change", () => { statsDays = Number(range.value); loadStats(); });
+    return box("📊 Métricas del show (se guardan siempre, aunque reinicies el DJ)",
+      el("div", { class: "row" }, range, btn("🔄 Actualizar", "btn--small", () => loadStats()),
+        el("a", { class: "btn btn--small", href: "#", onclick: (e) => { e.preventDefault(); window.open(`/api/mod/dance/stats?days=${statsDays}`, "_blank", "noopener"); } }, "⬇ Datos (JSON)")),
+      ui.stats, el("h3", {}, "🏆 Últimas rondas"), ui.rounds, el("h3", {}, "💸 Quién más donó (cuenta para el DJ)"), ui.donors);
+  }
+  async function loadStats() {
+    if (!ui.stats) return;
+    let d;
+    try { d = await api(`/api/mod/dance/stats?days=${statsDays}`); } catch (e) { ui.stats.replaceChildren(el("p", { class: "note note--bad" }, `No se pudieron cargar: ${e.message}`)); return; }
+    const t = d.totals;
+    const tile = (n, label) => el("div", { class: "tile" }, el("b", {}, String(n)), el("span", {}, label));
+    const hrs = Math.round((t.liveMs || 0) / 360000) / 10;
+    const table = (title, cols, rows) => el("div", { class: "tbl" }, el("h3", {}, title), rows.length ? el("table", {},
+      el("thead", {}, el("tr", {}, ...cols.map(([l]) => el("th", {}, l)))),
+      el("tbody", {}, ...rows.map((r, i) => el("tr", {}, ...cols.map(([, f]) => el("td", {}, f(r, i))))))) : el("p", { class: "muted" }, "Sin datos todavía."));
+    // Monedas por hora (hora de esta PC).
+    const off = -new Date().getTimezoneOffset() / 60;
+    const hours = Array.from({ length: 24 }, (_, h) => d.byHour.find((x) => ((x.hourUtc + off + 24) % 24) === h)?.coins || 0);
+    const maxH = Math.max(1, ...hours);
+    const chart = el("div", { class: "hours", title: "Monedas por hora del día" }, ...hours.map((c, h) => {
+      const bar = el("span", { class: "hours__bar", title: `${h}:00 · ${c} monedas` });
+      bar.style.height = `${Math.round((c / maxH) * 100)}%`;
+      return el("div", { class: "hours__col" }, bar, el("small", {}, h % 3 === 0 ? String(h) : ""));
+    }));
+    ui.stats.replaceChildren(
+      el("div", { class: "tiles" }, tile(t.coins, "monedas"), tile(t.gifts, "regalos"), tile(t.donors, "donadores"), tile(t.rounds, "rondas"), tile(t.draws, "empates/sin ganador"),
+        tile(t.dancers, "bailarines"), tile(t.sessions, "lives"), tile(`${hrs} h`, "en vivo"), tile(t.peakViewers, "pico de espectadores")),
+      el("div", { class: "grid3" },
+        table("🏆 Quién más gana", [["#", (r, i) => i + 1], ["Roblox", (r) => r.name], ["Victorias", (r) => r.wins], ["Rondas", (r) => r.rounds], ["Racha", (r) => r.bestStreak], ["Puntos", (r) => r.points]], d.winners),
+        table("💸 Quién más dona", [["#", (r, i) => i + 1], ["TikTok", (r) => r.nick || r.id], ["Monedas", (r) => r.coins], ["Regalos", (r) => r.gifts], ["Roblox", (r) => r.roblox || "—"]], d.donors),
+        table("🎁 Regalos que más se usan", [["Regalo", (r) => r.name], ["Cantidad", (r) => r.count], ["Monedas", (r) => r.coins], ["Personas", (r) => r.donors]], d.gifts),
+        table("💃 Bailarines con más puntos", [["Roblox", (r) => r.name], ["Puntos", (r) => r.points], ["Rondas", (r) => r.rounds], ["Entradas", (r) => r.joins]], d.dancers),
+        table("🔥 Trends que más mueven", [["Trend", (r) => r.title], ["Rondas", (r) => r.rounds], ["Puntos/ronda", (r) => r.avgPoints], ["Empates", (r) => r.draws]], d.trends),
+        table("💬 Más activos en el chat", [["TikTok", (r) => r.nick || r.id], ["Comentarios", (r) => r.comments], ["Monedas", (r) => r.coins]], d.chatters)),
+      el("h3", {}, "🕐 Monedas por hora del día"), chart,
+      table("📅 Lives", [["Inicio", (r) => new Date(r.startedAt).toLocaleString()], ["Duración", (r) => `${Math.round(((r.endedAt || Date.now()) - r.startedAt) / 60000)} min`], ["Rondas", (r) => r.rounds], ["Monedas", (r) => r.coins], ["Entradas", (r) => r.joins], ["Comentarios", (r) => r.comments], ["Pico 👀", (r) => r.peakViewers]], d.sessions));
   }
 
   function readSettings() {
@@ -270,7 +439,7 @@
       slotGifts: ui.slotGifts.map(gift), bumpGift: gift(ui.bump), frontGift: gift(ui.front),
       pointsMode: ui.points.value,
       dances: Object.fromEntries(Object.entries(ui.dances).map(([k, i]) => [k, i.value.trim()])),
-      ...Object.fromEntries(Object.entries(ui.tracks).map(([k, tr]) => [k, { url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000), choreo: tr.choreo.value() }])),
+      ...Object.fromEntries(Object.entries(ui.tracks).map(([k, tr]) => [k, { url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000), gain: Number(tr.gain.value) || 1, choreo: tr.choreo.value() }])),
       trends: ui.trends.map((c) => c.value()),
       promptSeconds: Number(ui.promptSec.value),
       fadeSeconds: Number(ui.fade.value), breakSeconds: Number(ui.breakSec.value),
@@ -280,7 +449,9 @@
       prizeRolls: Number(ui.prize.value), djDefault: ui.djDefault.value.trim(), queueMax: Number(ui.queueMax.value),
     };
   }
-  const saveSettings = (extra = {}) => api("/api/mod/dance/settings", { ...readSettings(), ...extra });
+  const saveSettings = (extra = {}) => api("/api/mod/dance/settings", { ...readSettings(), ...extra }).then((r) => { markDirty(false); return r; });
+  // Cambios sin guardar: la barra de abajo lo avisa.
+  function markDirty(on = true) { document.body.classList.toggle("is-dirty", on); }
 
   // ---------- Editor de coreografía ----------
   // Tramos de la canción con su emote: [desde, hasta) en segundos, emote, desfase (segundo del emote
@@ -400,30 +571,33 @@
       offset: input({ type: "number", step: "0.05", min: "0", value: String(t.offset ?? 0) }),
       speed: input({ type: "number", step: "0.05", min: "0.25", max: "3", value: String(t.speed ?? 1) }),
       on: check({ checked: t.enabled !== false }),
+      gain: input({ type: "number", step: "0.05", min: "0.1", max: "3", value: String(t.gain ?? 1), title: "Volumen propio (1 = igualado)" }),
     };
     tr.fields = tr;
     tr.file.addEventListener("change", () => uploadMusic(tr));
     tr.choreo = choreoEditor(tr, t.choreo || []);
-    const more = el("details", { class: "trend__more" }, el("summary", {}, "Cambiar de emote dentro de la canción (opcional)"), tr.choreo.root);
-    const card = el("div", { class: "trend" },
-      el("div", { class: "row" }, el("label", { class: "check" }, tr.on, " Activo"), tr.title,
-        btn("▶ Usar en esta ronda", "btn--small", (b) => act(b, async () => {
-          await saveSettings();
-          return api("/api/mod/dance/action", { action: "setTrend", id: tr.id });
-        }, "Trend puesto")),
-        btn("✕", "btn--small btn--red", () => { if (!confirm("¿Quitar este trend?")) return; card.remove(); ui.trends.splice(ui.trends.indexOf(tr), 1); })),
+    // Una línea por trend; lo demás (archivo, desfase, velocidad, coreografía) en «Más».
+    const more = el("details", { class: "trend__more" }, el("summary", {}, "Más (canción, desfase, velocidad, coreografía)"),
       el("div", { class: "row" },
-        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Canción"), tr.file),
-        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Duración (s)"), tr.dur)),
-      el("div", { class: "row" },
-        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Emote"), tr.anim),
+        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Cambiar canción"), tr.file),
         el("label", { class: "field" }, el("span", { class: "field__hint" }, "Desfase del emote (s)"), tr.offset),
         el("label", { class: "field" }, el("span", { class: "field__hint" }, "Velocidad"), tr.speed)),
-      el("p", { class: "field__hint" }, "El emote empieza con la canción y se repite con cada vuelta. «Desfase» = segundo del emote donde empieza (para cuadrar el primer paso con el primer golpe de la música)."),
+      el("p", { class: "field__hint" }, "«Desfase» = segundo del emote donde empieza (para cuadrar el primer paso con el primer golpe de la música). Abajo, opcional: cambiar de emote dentro de la canción."),
+      tr.choreo.root);
+    const card = el("div", { class: "trend", "data-id": tr.id },
+      el("div", { class: "trend__line" },
+        el("label", { class: "check", title: "Activo" }, tr.on), tr.title,
+        el("label", { class: "mini" }, "Emote", tr.anim),
+        el("label", { class: "mini mini--s" }, "Seg.", tr.dur),
+        el("label", { class: "mini mini--s" }, "Vol.", tr.gain),
+        btn("▶ Usar", "btn--small", (b) => act(b, async () => {
+          await saveSettings();
+          return api("/api/mod/dance/action", { action: "setTrend", id: tr.id });
+        }, "Trend puesto: suena cuando alguien vaya ganando")),
+        btn("✕", "btn--small btn--red", () => { if (!confirm("¿Quitar este trend?")) return; card.remove(); ui.trends.splice(ui.trends.indexOf(tr), 1); markDirty(); })),
       more);
-    if (t.choreo?.length) more.open = true;
     tr.value = () => ({ id: tr.id, enabled: tr.on.checked, url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000),
-      anim: tr.anim.value.replace(/\D/g, ""), offset: Number(tr.offset.value) || 0, speed: Number(tr.speed.value) || 1, choreo: tr.choreo.value() });
+      anim: tr.anim.value.replace(/\D/g, ""), offset: Number(tr.offset.value) || 0, speed: Number(tr.speed.value) || 1, gain: Number(tr.gain.value) || 1, choreo: tr.choreo.value() });
     ui.trends.push(tr);
     ui.trendList.append(card);
     return tr;
@@ -468,6 +642,8 @@
     if (!ui.idleWarn) { ui.idleWarn = el("div", { class: "note note--warn idle" }); document.querySelector(".bar").after(ui.idleWarn); }
     ui.idleWarn.hidden = idle.sec < 300;
     ui.idleWarn.textContent = `⚠️ Llevas ${idleMin} min sin tocar la ventana de Roblox. Haz un clic en ella para que no te reconecte (lo hará solo en ~${leftMin} min, con unos segundos de carga en el live).`;
+    paintCamera();
+    ui.nowPlaying.textContent = s.music.mode ? `🎵 ${({ lead: "líder", tie: "empate", trend: `trend: ${s.music.trend?.title || ""}` })[s.music.mode]}` : "🔇";
     const ready = s.dancers.filter((d) => d?.state === "ready").length;
     const sc = s.screens || {};
     const item = (ok, text, warn) => el("li", { class: ok ? "is-ok" : warn ? "is-warn" : "is-bad" }, ok ? "✅ " : warn ? "⚠️ " : "❌ ", text);
@@ -483,22 +659,27 @@
         return item(ok.length > 0, all.length ? `Trends listos: ${ok.length} de ${all.length}${all.length > ok.length ? " (a los demás les falta canción o emote)" : ""}${now}` : "Sin trends: se usan la canción del líder y la de empate", true);
       })(),
       item(Boolean(s.settings.tieMusic?.url), s.settings.tieMusic?.url ? `Música de empate: ${s.settings.tieMusic.title || "sin título"} (${(s.settings.tieMusic.durationMs / 1000).toFixed(2)} s)` : "Falta subir la música de empate", true),
-      item(true, `Suena ahora: ${({ lead: "👑 música del líder", tie: "🤝 música de empate" })[s.music.mode] || "nada (fuera de la ronda)"}`),
+      item(true, `Suena ahora: ${({ lead: "🔥 música del líder", tie: "🤝 música de empate", trend: `🔥 trend «${s.music.trend?.title || ""}»` })[s.music.mode] || "nada (show apagado)"}`),
       item((sc.audio || 0) + (sc.all || 0) > 0, `Pantalla de audio abierta (${sc.audio || 0})`, true),
       item((sc.top || 0) + (sc.all || 0) > 0, `Barra de arriba abierta (${sc.top || 0})`, true),
       item((sc.queue || 0) + (sc.all || 0) > 0, `Fila abierta (${sc.queue || 0})`, true),
       item((sc.alerts || 0) + (sc.all || 0) > 0, `Anuncios abiertos (${sc.alerts || 0})`, true),
       item(ready === 3, `${ready}/3 bailarines listos`, true),
     );
+    const bad = ui.checks.querySelectorAll(".is-bad").length;
+    const warn = ui.checks.querySelectorAll(".is-warn").length;
+    ui.checksSum.textContent = bad ? `${bad} por arreglar` : warn ? `${warn} avisos` : "todo bien";
+    ui.checksSum.className = `pill pill--${bad ? "bad" : warn ? "warn" : "ok"}`;
+    if (bad && !ui.checksOpened) { ui.checksOpened = true; ui.checks.closest("details").open = true; }
 
     ui.stage.replaceChildren(...s.dancers.map((d, i) => el("div", { class: `dancer dancer--${i}` },
       el("p", { class: "dancer__slot" }, SLOT_NAMES[i]),
       d ? [
         d.avatar ? el("img", { src: d.avatar, alt: "", class: "dancer__img" }) : null,
         el("p", { class: "dancer__name" }, d.display, el("br"), el("small", {}, `@${d.name}${d.tt?.nick ? ` · TikTok ${d.tt.nick}` : ""}`)),
-        el("p", { class: "dancer__score" }, `${d.score} pts · ${({ lead: "👑 adelante", back: "atrás", win: "🏆 ganó", lose: "perdió", dance: "bailando" })[d.pose] || ""}`),
+        el("p", { class: "dancer__score" }, `${d.score} pts · ${({ lead: "🔥 adelante", back: "atrás", win: "🏆 ganó", lose: "perdió", dance: "bailando" })[d.pose] || ""}`),
         d.state === "loading" ? el("p", { class: "pill pill--warn" }, "Cargando en el juego…") : null,
-        d.top?.length ? el("p", { class: "dancer__donors" }, ...d.top.map((t, k) => el("span", {}, `${k === 0 ? "👑" : ""}${t.nick} ${t.coins}`))) : null,
+        d.top?.length ? el("p", { class: "dancer__donors" }, ...d.top.map((t, k) => el("span", {}, `${k === 0 ? "⭐" : ""}${t.nick} ${t.coins}`))) : null,
         s.phase === "round" ? el("div", { class: "row row--center" }, ...[1, 10, 100].map((n) => btn(`🎁 +${n}`, "btn--small btn--gift", (b) => action("fakeGift", { slot: i, count: n, nick: ui.fakeNick.value.trim() || "Admin" })(b)))) : null,
         el("div", { class: "row row--center" },
           d.state === "loading" ? btn("Marcar listo", "btn--small", action("markReady", { rid: d.rid })) : null,

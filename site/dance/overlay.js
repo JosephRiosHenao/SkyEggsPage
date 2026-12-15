@@ -43,9 +43,9 @@
     T.cols = [0, 1, 2].map((i) => {
       const img = el("img", { class: "name__img", alt: "" });
       const label = el("span", { class: "name__label" }, "—");
-      const crown = el("span", { class: "name__crown", "aria-hidden": "true" }, "👑");
       const streak = el("span", { class: "name__streak" });
-      const col = el("div", { class: `name name--${COLORS[i]}` }, el("span", { class: "name__face" }, img, crown), el("span", { class: "name__txt" }, label, streak));
+      // El que va ganando no lleva corona: su nombre se vuelve dorado y brilla (CSS .is-lead).
+      const col = el("div", { class: `name name--${COLORS[i]}` }, el("span", { class: "name__face" }, img), el("span", { class: "name__txt" }, label, streak));
       Object.assign(col, { img, label, streak });
       T.names.append(col);
       return col;
@@ -119,7 +119,7 @@
     if (T.dj.dataset.key !== djKey) {
       const changed = Boolean(T.dj.dataset.key);
       T.dj.dataset.key = djKey;
-      T.dj.replaceChildren(...(s.dj ? [avatar(s.dj.avatar, s.dj.nick || s.dj.name, "dj__ava"), el("span", { class: "dj__txt" }, el("small", {}, "🎧 DJ"), s.dj.name)] : []));
+      T.dj.replaceChildren(...(s.dj ? [avatar(s.dj.avatar, s.dj.nick || s.dj.name, "dj__ava"), el("span", { class: "dj__txt" }, el("small", {}, "🎧 DJ"), el("span", { class: "dj__name" }, s.dj.name))] : []));
       if (changed && s.dj) T.dj.animate([{ transform: "scale(1.5)", filter: "brightness(2)" }, { transform: "scale(1)", filter: "brightness(1)" }], { duration: 600, easing: "cubic-bezier(.2,.9,.3,1.4)" });
     }
   }
@@ -341,7 +341,7 @@
     const leadNow = s.dancers.findIndex((d) => d?.pose === "lead");
     const leadBefore = prev.dancers.findIndex((d) => d?.pose === "lead");
     if (s.phase === "round" && leadNow >= 0 && leadNow !== leadBefore) {
-      topFlash(`👑 ¡${s.dancers[leadNow].display || s.dancers[leadNow].name} VA GANANDO!`, `flash--${COLORS[leadNow]}`);
+      topFlash(`🔥 ¡${s.dancers[leadNow].display || s.dancers[leadNow].name} VA GANANDO!`, `flash--${COLORS[leadNow]}`);
       play("leader");
     }
   }
@@ -350,6 +350,7 @@
   let music = null;
   if (view === "audio" || (view === "all" && params.get("audio") !== "0")) {
     music = musicPlayer();
+    if (params.get("debug") === "1") window.danceMusic = music;
     const hint = el("button", { class: "unlock", type: "button", onclick: () => { music.unlock(); sfx?.unlock(); } }, "🔊 Toca para activar el sonido");
     stage.append(hint);
     music.onBlocked((b) => { hint.hidden = !b; });
@@ -412,7 +413,7 @@
       if (Q.root) renderQueue(s);
       diff(s);
       prev = s;
-      if (music) music.update({ url: s.music.url, loopMs: s.music.loopMs, epoch: s.music.epoch, playing: s.music.playing, volume: s.music.volume, offsetMs: s.music.offsetMs });
+      if (music) music.update({ url: s.music.url, loopMs: s.music.loopMs, epoch: s.music.epoch, playing: s.music.playing, volume: s.music.volume, offsetMs: s.music.offsetMs, gain: s.music.gain ?? 1, preload: s.music.preload || [] });
       sfx?.setVolume(s.music.sfxVolume ?? 0.7);
       document.body.classList.toggle("is-off", s.phase === "off");
     },

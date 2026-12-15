@@ -28,74 +28,232 @@
     return () => es?.close();
   }
 
+  // ---------- audio compartido ----------
+  // Un solo AudioContext para música y efectos, con un limitador al final: nada pasa de 0 dB
+  // (la saturación al sumar música + efectos sonaba como estática).
+  let sharedAudio = null;
+  function audioOut() {
+    if (!sharedAudio) {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "playback" });
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -2; limiter.knee.value = 0; limiter.ratio.value = 20;
+      limiter.attack.value = 0.002; limiter.release.value = 0.2;
+      limiter.connect(ctx.destination);
+      sharedAudio = { ctx, input: limiter };
+    }
+    if (sharedAudio.ctx.state === "suspended") sharedAudio.ctx.resume().catch(() => {});
+    return sharedAudio;
+  }
+
   // ---------- música en bucle sincronizada ----------
-  // Fase = (ahora - epoch - offset) mod loopMs. Al empezar cada vuelta se salta al inicio; dentro de
-  // la vuelta, un desfase pequeño se corrige acelerando o frenando un poco la canción (sin cortes) y
-  // solo un salto grande (> 0.4 s) vuelve a posicionar. Antes se reposicionaba con 45 ms de desfase
-  // cada 50 ms: en Firefox currentTime avanza a saltos y la canción se reiniciaba sin parar.
+  // Fase = (ahora - epoch - offset) mod loopMs. La canción se decodifica entera y suena con Web Audio
+  // (AudioBufferSourceNode en bucle): el reloj de audio no se traba ni repite trozos como un <audio>
+  // que se reposiciona, y no se cambia la velocidad (eso metía ruido). Solo si el desfase pasa de
+  // 60 ms se vuelve a arrancar en su sitio con un fundido corto. Cambios de canción = fundido cruzado.
+  // Volumen: cada canción se mide al cargarla (RMS de las partes con sonido) y se lleva al mismo nivel.
+  const TARGET_DB = -16;        // nivel al que se llevan todas las canciones
+  const MAX_DECODED = 4;        // canciones decodificadas en memoria a la vez
+  function loudnessGain(buf) {
+    // RMS por bloques de 400 ms; se ignoran los silencios (< -50 dB) y se usa el promedio del resto.
+    const block = Math.floor(buf.sampleRate * 0.4);
+    const chans = [...Array(buf.numberOfChannels)].map((_, c) => buf.getChannelData(c));
+    let peak = 0;
+    const levels = [];
+    for (let i = 0; i + block <= buf.length; i += block) {
+      let sum = 0;
+      for (const d of chans) for (let j = i; j < i + block; j += 4) { const v = d[j]; sum += v * v; if (v > peak) peak = v; else if (-v > peak) peak = -v; }
+      const rms = Math.sqrt(sum / (Math.ceil(block / 4) * chans.length));
+      const db = 20 * Math.log10(rms || 1e-9);
+      if (db > -50) levels.push(db);
+    }
+    if (!levels.length) return 1;
+    levels.sort((a, b) => a - b);
+    const mid = levels.slice(Math.floor(levels.length * 0.1));   // sin el 10 % más bajo
+    const loud = 10 * Math.log10(mid.reduce((a, db) => a + 10 ** (db / 10), 0) / mid.length);
+    // Sube o baja hasta el nivel objetivo, sin pasarse (el limitador cuida los picos que quedan).
+    return Math.min(4, Math.max(0.2, 10 ** ((TARGET_DB - loud) / 20)));
+  }
+
   function musicPlayer() {
-    const audio = new Audio();
-    audio.preload = "auto";
-    audio.crossOrigin = "anonymous";
-    audio.preservesPitch = true;   // al corregir la velocidad no cambia el tono
-    let cfg = { url: "", loopMs: 10000, epoch: 0, playing: false, volume: 0.8, offsetMs: 0 };
+    let cfg = { url: "", loopMs: 10000, epoch: 0, playing: false, volume: 0.8, offsetMs: 0, gain: 1 };
     let blocked = false;
-    let lastLoop = -1;
-    let prevEpoch = null;
     const listeners = new Set();
     const setBlocked = (b) => { if (b !== blocked) { blocked = b; listeners.forEach((f) => f(b)); } };
+    const cache = new Map();      // url → Promise<{ buf, norm }>
+    let out = null;               // { ctx, master }
+    let cur = null;               // { url, loopMs, epoch, src, gain, startCtx, startPos, len }
+    let failed = new Set();       // canciones que no se pudieron decodificar (se usa <audio> de respaldo)
+    let fallback = null;
 
-    const phase = () => {
-      const t = Date.now() - cfg.epoch - cfg.offsetMs;
-      const loop = Math.floor(t / cfg.loopMs);
-      return { loop, ms: ((t % cfg.loopMs) + cfg.loopMs) % cfg.loopMs };
+    const ensure = () => {
+      if (!out) {
+        const a = audioOut();
+        const master = a.ctx.createGain();
+        master.gain.value = cfg.volume;
+        master.connect(a.input);
+        out = { ctx: a.ctx, master };
+        a.ctx.addEventListener("statechange", () => setBlocked(a.ctx.state !== "running"));
+      } else if (out.ctx.state === "suspended") out.ctx.resume().catch(() => {});
+      return out;
     };
-    async function play() {
-      try { await audio.play(); setBlocked(false); } catch { setBlocked(true); }
+    function load(url) {
+      if (cache.has(url)) { const p = cache.get(url); cache.delete(url); cache.set(url, p); return p; }   // LRU
+      const p = (async () => {
+        const res = await fetch(url, { credentials: "same-origin" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = await ensure().ctx.decodeAudioData(await res.arrayBuffer());
+        return { buf, norm: loudnessGain(buf) };
+      })();
+      p.catch(() => { failed.add(url); cache.delete(url); });
+      cache.set(url, p);
+      while (cache.size > MAX_DECODED) cache.delete(cache.keys().next().value);
+      return p;
     }
-    let lastSeek = 0;
-    const seek = (t) => { try { audio.currentTime = t; lastSeek = performance.now(); } catch {} };
-    function step() {
-      if (!cfg.playing || !cfg.url) { if (!audio.paused) audio.pause(); lastLoop = -1; return; }
-      const { loop, ms } = phase();
-      const target = ms / 1000;
-      const dur = Number.isFinite(audio.duration) ? audio.duration : Infinity;
-      // Vuelta más larga que la canción: el resto de la vuelta es silencio.
-      if (target >= dur - 0.03) { if (!audio.paused) audio.pause(); lastLoop = loop; return; }
-      if (audio.readyState < 1) { if (audio.paused) play(); return; }   // aún cargando
-      if (loop !== lastLoop) {
-        lastLoop = loop;
-        seek(target);                       // vuelta nueva: la canción empieza con el baile
-        audio.playbackRate = 1;
-      } else if (!audio.seeking && performance.now() - lastSeek > 800) {
-        const drift = audio.currentTime - target;
-        if (Math.abs(drift) > 0.4) seek(target);
-        else audio.playbackRate = Math.abs(drift) < 0.03 ? 1 : Math.min(1.06, Math.max(0.94, 1 - drift * 0.6));
+    // Las que pueden sonar pronto se bajan ya (al caché del navegador) y las cercanas se decodifican.
+    function preload(urls) { for (const u of urls || []) if (u && !failed.has(u) && !cache.has(u)) load(u).catch(() => {}); }
+
+    const loopLen = () => cfg.loopMs / 1000;
+    const latency = () => (out.ctx.outputLatency || 0) + (out.ctx.baseLatency || 0);
+    // Hora del reloj de la PC (ms) en la que se OYE el instante T del reloj de audio. getOutputTimestamp
+    // dice qué instante de audio salía por el parlante y cuándo: así no hay desfase fijo por la latencia.
+    let precise = false;   // true si la última cuenta usó la marca de salida (recién activado el audio aún no hay)
+    const heardAt = (T) => {
+      const ts = out.ctx.getOutputTimestamp?.();
+      precise = Boolean(ts && ts.contextTime > 0 && ts.performanceTime > 0);
+      if (precise) return Date.now() - (performance.now() - ts.performanceTime) + (T - ts.contextTime) * 1000;
+      return Date.now() + (T - out.ctx.currentTime + latency()) * 1000;
+    };
+    // Segundo de la vuelta que tiene que sonar en el instante de audio T.
+    const posAt = (T) => {
+      const t = heardAt(T) - cfg.epoch - cfg.offsetMs;
+      return ((t % cfg.loopMs) + cfg.loopMs) % cfg.loopMs / 1000;
+    };
+
+    function stopCur(fade = 0.35) {
+      if (!cur) return;
+      const { src, gain } = cur;
+      const t = out.ctx.currentTime;
+      gain.gain.cancelScheduledValues(t);
+      gain.gain.setValueAtTime(gain.gain.value, t);
+      gain.gain.linearRampToValueAtTime(0, t + fade);
+      try { src.stop(t + fade + 0.05); } catch {}
+      cur = null;
+    }
+    function startNow(item, fade) {
+      const { ctx, master } = ensure();
+      const buf = item.buf;
+      const len = loopLen();
+      const lead = 0.06;
+      const pos = posAt(ctx.currentTime + lead);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      // La vuelta dura loopMs: si la canción es más larga se corta ahí; si es más corta, el resto es silencio.
+      src.loop = len <= buf.duration + 0.02;
+      if (src.loop) { src.loopStart = 0; src.loopEnd = Math.min(len, buf.duration); }
+      const gain = ctx.createGain();
+      const level = item.norm * (cfg.gain || 1);
+      const when = ctx.currentTime + lead;
+      gain.gain.setValueAtTime(0, when);
+      gain.gain.linearRampToValueAtTime(level, when + fade);
+      src.connect(gain).connect(master);
+      stopCur(Math.max(0.05, fade));
+      if (!src.loop && pos >= buf.duration) {   // estamos en el silencio del final de la vuelta
+        cur = { url: cfg.url, loopMs: cfg.loopMs, epoch: cfg.epoch, offsetMs: cfg.offsetMs, src: null, gain, item, waitUntil: when + (len - pos), level };
+        return;
       }
-      if (audio.paused) play();
+      src.start(when, pos);
+      cur = { url: cfg.url, loopMs: cfg.loopMs, epoch: cfg.epoch, offsetMs: cfg.offsetMs, src, gain, item, startCtx: when, startPos: pos, len, level, precise };
     }
-    setInterval(step, 120);
+    // Dónde va de verdad la canción que suena (segundo de la vuelta).
+    const playingPos = () => {
+      const el = out.ctx.currentTime - cur.startCtx;
+      const p = cur.startPos + el;
+      return cur.src.loop ? p % Math.min(cur.len, cur.item.buf.duration) : p;
+    };
+
+    let busy = false;
+    async function step() {
+      if (busy) return;
+      if (!cfg.playing || !cfg.url) { if (out) stopCur(0.6); fallback?.stop(); return; }
+      if (failed.has(cfg.url)) { stopCur(0.3); (fallback ||= legacyPlayer(setBlocked)).update(cfg); return; }
+      fallback?.stop();
+      const { ctx } = ensure();
+      if (ctx.state !== "running") { setBlocked(true); return; }
+      setBlocked(false);
+      const same = cur && cur.url === cfg.url && cur.loopMs === cfg.loopMs && cur.epoch === cfg.epoch && cur.offsetMs === cfg.offsetMs;
+      if (!same) {
+        busy = true;
+        try {
+          const url = cfg.url;
+          const item = await load(url);
+          // Cambio de canción: fundido cruzado; misma canción con otro epoch: fundido corto.
+          if (cfg.playing && cfg.url === url) startNow(item, cur && cur.url === url ? 0.12 : 0.35);
+        } catch { /* failed → respaldo en el siguiente paso */ }
+        finally { busy = false; }
+        return;
+      }
+      // Volumen propio de la canción cambiado desde el control.
+      const level = cur.item.norm * (cfg.gain || 1);
+      if (Math.abs(level - cur.level) > 0.001) { cur.level = level; cur.gain.gain.setTargetAtTime(level, ctx.currentTime, 0.1); }
+      // Vuelta con silencio al final: arranca al empezar la siguiente vuelta.
+      if (!cur.src) { if (ctx.currentTime >= cur.waitUntil - 0.08) startNow(cur.item, 0.02); return; }
+      if (!cur.src.loop) {
+        // Canción más corta que la vuelta: al terminar la canción se espera y se vuelve a empezar.
+        if (playingPos() >= cur.item.buf.duration - 0.02 || posAt(ctx.currentTime) < cur.startPos - 0.5) startNow(cur.item, 0.02);
+        return;
+      }
+      // Desfase con el reloj de la PC (el baile del juego). Pasa poco: el reloj de audio es muy estable.
+      const len = Math.min(cur.len, cur.item.buf.duration);
+      let drift = playingPos() - posAt(ctx.currentTime);
+      drift = ((drift + len / 2) % len + len) % len - len / 2;
+      // Dos lecturas seguidas fuera de margen (una sola puede ser ruido del reloj): se recoloca.
+      cur.off = Math.abs(drift) > 0.07 ? (cur.off || 0) + 1 : 0;
+      // Arrancó con la cuenta aproximada (sin marca de salida): en cuanto la hay, se afina una vez.
+      if (cur.off >= 2 || (!cur.precise && precise && Math.abs(drift) > 0.01)) startNow(cur.item, 0.08);
+    }
+    setInterval(step, 250);
     document.addEventListener("visibilitychange", step);
 
     return {
-      audio,
-      phase,
+      phase() { const t = Date.now() - cfg.epoch - cfg.offsetMs; const loop = Math.floor(t / cfg.loopMs); return { loop, ms: ((t % cfg.loopMs) + cfg.loopMs) % cfg.loopMs }; },
       update(next) {
-        const url = next.url || "";
         cfg = { ...cfg, ...next };
-        audio.volume = Math.max(0, Math.min(1, cfg.volume ?? 0.8));
-        if (audio.dataset.src !== url) {
-          audio.dataset.src = url;
-          if (url) audio.src = url; else { audio.pause(); audio.removeAttribute("src"); audio.load(); }
-          lastLoop = -1;
-        }
-        // Epoch nuevo (otra canción, nuevo líder, ronda nueva): se vuelve a empezar desde la fase.
-        if (next.epoch !== undefined && next.epoch !== prevEpoch) { prevEpoch = next.epoch; lastLoop = -1; }
+        if (out) out.master.gain.setTargetAtTime(Math.max(0, Math.min(1, cfg.volume ?? 0.8)), out.ctx.currentTime, 0.05);
+        preload([cfg.url, ...(next.preload || [])]);
         step();
       },
-      mute(m) { audio.muted = m; },
-      unlock: play,
+      // Para revisar desde la consola (?debug=1): qué suena, dónde va y cuánto se desfasa del reloj.
+      debug() {
+        if (!cur || !out) return { playing: false, ctx: out?.ctx.state || "none", fallback: Boolean(fallback) };
+        const len = Math.min(cur.len || 0, cur.item.buf.duration);
+        const now = cur.src ? playingPos() : null;
+        const want = posAt(out.ctx.currentTime);
+        return { ctx: out.ctx.state, url: cur.url, pos: now, want, drift: now == null ? null : ((now - want + len / 2) % len + len) % len - len / 2, norm: cur.item.norm, level: cur.level, latency: latency() };
+      },
+      mute(m) { if (out) out.master.gain.value = m ? 0 : cfg.volume; },
+      unlock() { const { ctx } = ensure(); return ctx.resume().then(() => { setBlocked(ctx.state !== "running"); step(); }).catch(() => setBlocked(true)); },
       onBlocked(fn) { listeners.add(fn); fn(blocked); },
+    };
+  }
+
+  // Respaldo: <audio> (solo si la canción no se pudo decodificar, p. ej. un enlace externo sin CORS).
+  function legacyPlayer(setBlocked) {
+    const audio = new Audio();
+    audio.preload = "auto";
+    let lastLoop = -1;
+    let cfg = {};
+    return {
+      update(next) {
+        cfg = next;
+        if (audio.dataset.src !== cfg.url) { audio.dataset.src = cfg.url; audio.src = cfg.url; lastLoop = -1; }
+        audio.volume = Math.max(0, Math.min(1, (cfg.volume ?? 0.8) * Math.min(1, cfg.gain || 1)));
+        const t = Date.now() - cfg.epoch - cfg.offsetMs;
+        const loop = Math.floor(t / cfg.loopMs);
+        const target = (((t % cfg.loopMs) + cfg.loopMs) % cfg.loopMs) / 1000;
+        if (audio.readyState >= 1 && (loop !== lastLoop || Math.abs(audio.currentTime - target) > 0.5)) { lastLoop = loop; try { audio.currentTime = target; } catch {} }
+        if (audio.paused) audio.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
+      },
+      stop() { if (!audio.paused) audio.pause(); },
     };
   }
 
@@ -131,13 +289,14 @@
     let ctx = null;
     let master = null;
     let volume = 0.7;
+    // Mismo AudioContext y limitador que la música (ver audioOut).
     const ensure = () => {
       if (!ctx) {
-        ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const a = audioOut();
+        ctx = a.ctx;
         master = ctx.createGain();
         master.gain.value = volume;
-        const comp = ctx.createDynamicsCompressor();
-        master.connect(comp).connect(ctx.destination);
+        master.connect(a.input);
       }
       if (ctx.state === "suspended") ctx.resume().catch(() => {});
       return ctx;
