@@ -159,26 +159,32 @@
       el("h3", {}, "Regalos que llegaron (toca para asignar)"), ui.recentGifts);
 
     // Bailes
-    const DANCE_LABELS = { dance: "Todos bailan (empate y espera)", leader: "El que va ganando (adelante)", back: "Los que van perdiendo (atrás, emote triste)", winner: "Ganador al final", loser: "Perdedores al final", dj: "DJ" };
+    const DANCE_LABELS = { dance: "Empate (va con la música de empate)", leader: "El que va ganando (adelante, va con la música del líder)", back: "Los que van perdiendo (atrás, emote triste)", winner: "Ganador al final", loser: "Perdedores al final", dj: "DJ" };
     ui.dances = {};
     const dances = box("🕺 Bailes (ID de animación o de emote del catálogo)",
       ...Object.entries(DANCE_LABELS).map(([k, label]) => { ui.dances[k] = input({ value: st.dances[k], inputmode: "numeric" }); return field(label, ui.dances[k]); }),
-      el("p", { class: "muted" }, "Sirven IDs de animación o de emotes de Roblox: el juego saca la animación del emote solo. El baile se corta y vuelve a empezar con cada vuelta de la canción."));
+      el("p", { class: "muted" }, "Sirven IDs de animación o de emotes de Roblox: el juego saca la animación del emote solo. El baile del líder y el de empate se cortan y vuelven a empezar con cada vuelta de su canción; los demás bailan seguido."));
 
-    // Música
-    ui.musicFile = el("input", { type: "file", accept: "audio/*", class: "input" });
-    ui.musicUrl = input({ value: st.music.url, placeholder: "/api/dance/music/…" });
-    ui.musicTitle = input({ value: st.music.title, placeholder: "Nombre de la canción" });
-    ui.musicDur = input({ value: (st.music.durationMs / 1000).toFixed(2), type: "number", step: "0.01", min: "1" });
+    // Música: dos canciones. La del líder suena cuando alguien va ganando (con su baile) y la de
+    // empate cuando van iguales (con el baile de empate). Fuera de la ronda no suena nada.
+    const trackUi = (key, t) => {
+      const tr = {
+        file: el("input", { type: "file", accept: "audio/*", class: "input" }),
+        url: input({ value: t.url, placeholder: "/api/dance/music/…" }),
+        title: input({ value: t.title, placeholder: "Nombre de la canción" }),
+        dur: input({ value: (t.durationMs / 1000).toFixed(2), type: "number", step: "0.01", min: "1" }),
+      };
+      tr.file.addEventListener("change", () => uploadMusic(key));
+      return tr;
+    };
+    ui.tracks = { music: trackUi("music", st.music), tieMusic: trackUi("tieMusic", st.tieMusic || { url: "", title: "", durationMs: 10000 }) };
+    const trackFields = (tr, label, hint) => [el("h3", {}, label), field("Subir canción (mp3/ogg/wav, máx. 12 MB)", tr.file, hint), field("Título", tr.title), field("Duración de cada vuelta (s)", tr.dur, "Se mide sola al subirla. Pon la duración del emote si quieres que la vuelta dure lo que el baile."), field("Enlace (se llena solo)", tr.url)];
     ui.volume = input({ type: "range", min: "0", max: "1", step: "0.05", value: String(st.volume) });
     ui.offset = input({ type: "number", step: "10", value: String(st.syncOffsetMs), min: "-2000", max: "2000" });
     ui.previewOn = check({});
-    ui.musicFile.addEventListener("change", () => uploadMusic());
-    const music = box("🎵 Música (suena en la pantalla de audio del live)",
-      field("Subir canción (mp3/ogg/wav, máx. 12 MB)", ui.musicFile, "Al subirla se mide sola la duración. La canción se repite en bucle toda la ronda."),
-      field("Enlace de la canción", ui.musicUrl),
-      field("Título", ui.musicTitle),
-      field("Duración de cada vuelta (s)", ui.musicDur, "Normalmente la duración exacta de la canción. El baile se reinicia en cada vuelta."),
+    const music = box("🎵 Música (suena en la pantalla de audio del live, solo durante la ronda)",
+      ...trackFields(ui.tracks.music, "👑 Cuando alguien va ganando", "Suena con el baile del que va adelante y vuelve a empezar cuando cambia el líder."),
+      ...trackFields(ui.tracks.tieMusic, "🤝 Cuando van empatados", "Suena con el baile de empate (todos bailan igual)."),
       field("Volumen de la música", ui.volume),
       field("Volumen de los efectos (regalos, anuncios, cuenta atrás)", ui.sfxVolume = input({ type: "range", min: "0", max: "1", step: "0.05", value: String(st.sfxVolume ?? 0.7) }), "Los efectos suenan en la pantalla de audio, a la vez que cada animación."),
       field("Ajuste fino de sincronía (ms)", ui.offset, "Si la música va antes que el baile, súbelo; si va después, bájalo. Normalmente 0."),
@@ -249,7 +255,7 @@
       slotGifts: ui.slotGifts.map(gift), bumpGift: gift(ui.bump), frontGift: gift(ui.front),
       pointsMode: ui.points.value,
       dances: Object.fromEntries(Object.entries(ui.dances).map(([k, i]) => [k, i.value.trim()])),
-      music: { url: ui.musicUrl.value.trim(), title: ui.musicTitle.value.trim(), durationMs: Math.round(Number(ui.musicDur.value) * 1000) },
+      ...Object.fromEntries(Object.entries(ui.tracks).map(([k, tr]) => [k, { url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000) }])),
       volume: Number(ui.volume.value), sfxVolume: Number(ui.sfxVolume.value), syncOffsetMs: Number(ui.offset.value),
       roundSeconds: Number(ui.roundSec.value), resultSeconds: Number(ui.resultSec.value),
       autoNext: ui.autoNext.checked, keepLosersIfNoQueue: ui.keepLosers.checked,
@@ -259,20 +265,24 @@
   const saveSettings = (extra = {}) => api("/api/mod/dance/settings", { ...readSettings(), ...extra });
 
   // Sube la canción y mide su duración con el navegador.
-  async function uploadMusic() {
-    const f = ui.musicFile.files[0];
+  async function uploadMusic(key) {
+    const tr = ui.tracks[key];
+    const f = tr.file.files[0];
     if (!f) return;
     flash("Subiendo canción…", "warn");
-    const dur = await new Promise((resolve) => {
-      const a = new Audio(); a.preload = "metadata";
-      a.onloadedmetadata = () => resolve(a.duration); a.onerror = () => resolve(0);
-      a.src = URL.createObjectURL(f);
-    });
+    // Duración con Web Audio (decodifica el archivo en memoria): un <audio> con blob: lo bloquea la CSP.
+    const dur = await (async () => {
+      try {
+        const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100);
+        const buf = await ctx.decodeAudioData(await f.arrayBuffer());
+        return buf.duration;
+      } catch { return 0; }
+    })();
     const out = await act(null, () => api("/api/mod/dance/music", undefined, f.type ? f : new Blob([f], { type: "audio/mpeg" })));
     if (!out?.url) return;
-    ui.musicUrl.value = out.url;
-    if (!ui.musicTitle.value) ui.musicTitle.value = f.name.replace(/\.[a-z0-9]+$/i, "").slice(0, 80);
-    if (dur > 0) ui.musicDur.value = dur.toFixed(2);
+    tr.url.value = out.url;
+    tr.title.value = f.name.replace(/\.[a-z0-9]+$/i, "").slice(0, 80);
+    if (dur > 0) tr.dur.value = dur.toFixed(2);
     await act(null, () => saveSettings(), `Canción guardada (${dur > 0 ? `${dur.toFixed(2)} s` : "duración desconocida"})`);
   }
 
@@ -301,7 +311,9 @@
       item(true, "Página y API conectadas"),
       item(s.tiktokStatus?.state === "live", s.tiktokStatus?.state === "live" ? "TikTok LIVE conectado" : "TikTok LIVE sin conectar (empieza el live y toca «Sincronizar mi live»)", true),
       item(s.game.alive, s.game.alive ? `Juego conectado (Dance Zone, servidor ${String(s.gameJob || "").slice(0, 8)})` : "El juego no está conectado: entra a Sky Eggs y usa ;GoDance"),
-      item(Boolean(s.music.url), s.music.url ? `Música: ${s.music.title || "sin título"} (${(s.music.loopMs / 1000).toFixed(2)} s)` : "Falta subir la canción", true),
+      item(Boolean(s.settings.music.url), s.settings.music.url ? `Música del líder: ${s.settings.music.title || "sin título"} (${(s.settings.music.durationMs / 1000).toFixed(2)} s)` : "Falta subir la música del líder", true),
+      item(Boolean(s.settings.tieMusic?.url), s.settings.tieMusic?.url ? `Música de empate: ${s.settings.tieMusic.title || "sin título"} (${(s.settings.tieMusic.durationMs / 1000).toFixed(2)} s)` : "Falta subir la música de empate", true),
+      item(true, `Suena ahora: ${({ lead: "👑 música del líder", tie: "🤝 música de empate" })[s.music.mode] || "nada (fuera de la ronda)"}`),
       item((sc.audio || 0) + (sc.all || 0) > 0, `Pantalla de audio abierta (${sc.audio || 0})`, true),
       item((sc.top || 0) + (sc.all || 0) > 0, `Barra de arriba abierta (${sc.top || 0})`, true),
       item((sc.queue || 0) + (sc.all || 0) > 0, `Fila abierta (${sc.queue || 0})`, true),
@@ -337,10 +349,10 @@
     // Enlaces con la clave actual
     const base = `${location.origin}/dance/?k=${s.settings.overlayKey}`;
     const LINKS = [
-      ["top", "Barra de bailarines + regalos + top 3 donadores (arriba)", "1080 × 500"],
-      ["queue", "Fila (a un lado)", "420 × 1100"],
+      ["top", "Barra de bailarines + regalos + top 3 donadores (arriba, de lado a lado)", "1080 × 560"],
+      ["queue", "Fila (a un lado; se oculta sola si está vacía)", "380 × 1000"],
       ["alerts", "Anuncios grandes + confeti (pantalla completa)", "1080 × 1920"],
-      ["feed", "Regalos y entradas en vivo (abajo)", "800 × 500"],
+      ["feed", "Regalos y entradas en vivo (abajo)", "1080 × 600"],
       ["audio", "Música + efectos de sonido (invisible, actívale el audio)", "300 × 100"],
     ];
     if (ui.links.dataset.key !== s.settings.overlayKey) {

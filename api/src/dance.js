@@ -34,7 +34,10 @@ export const DEFAULTS = Object.freeze({
     loser: "507776043",   // perdedores al final de la ronda
     dj: "507771019",
   },
+  // Música: suena SOLO durante la ronda. "music" cuando alguien va ganando (con el baile del líder)
+  // y "tieMusic" cuando van empatados (con el baile de empate). Sin ronda o sin canción: silencio.
   music: { url: "", title: "", durationMs: 10_000 },
+  tieMusic: { url: "", title: "", durationMs: 10_000 },
   volume: 0.8,
   sfxVolume: 0.7,         // efectos de sonido de las pantallas (regalos, anuncios…)
   syncOffsetMs: 0,       // ajuste fino de la música respecto al juego (+ = música más tarde)
@@ -50,6 +53,12 @@ const cleanUrl = (v) => {
   if (s.startsWith("/api/dance/music/")) return s;
   try { const u = new URL(s); return u.protocol === "https:" ? u.href : ""; } catch { return ""; }
 };
+
+const cleanTrack = (t, base) => ({
+  url: cleanUrl(t?.url ?? base.url),
+  title: cleanText(t?.title ?? base.title, 80),
+  durationMs: clampInt(t?.durationMs ?? base.durationMs, 1000, 600_000, DEFAULTS.music.durationMs),
+});
 
 export function cleanSettings(input, base = DEFAULTS) {
   const s = input || {};
@@ -68,11 +77,8 @@ export function cleanSettings(input, base = DEFAULTS) {
     prizeRolls: clampInt(s.prizeRolls ?? base.prizeRolls, 0, 10, DEFAULTS.prizeRolls),
     djDefault: (USERNAME_RE.exec(cleanText(s.djDefault ?? base.djDefault, 21)) || [])[1] || DEFAULTS.djDefault,
     dances: {},
-    music: {
-      url: cleanUrl(s.music?.url ?? base.music.url),
-      title: cleanText(s.music?.title ?? base.music.title, 80),
-      durationMs: clampInt(s.music?.durationMs ?? base.music.durationMs, 1000, 600_000, DEFAULTS.music.durationMs),
-    },
+    music: cleanTrack(s.music, base.music),
+    tieMusic: cleanTrack(s.tieMusic, base.tieMusic || DEFAULTS.tieMusic),
     volume: Math.min(1, Math.max(0, Number(s.volume ?? base.volume) || 0)),
     sfxVolume: Math.min(1, Math.max(0, Number(s.sfxVolume ?? base.sfxVolume ?? DEFAULTS.sfxVolume) || 0)),
     syncOffsetMs: clampInt(s.syncOffsetMs ?? base.syncOffsetMs, -2000, 2000, 0),
@@ -187,7 +193,24 @@ export class DanceShow {
 
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   // Cambió el estado: sube la versión, guarda y despierta a quien espera (juego y pantallas).
+  // Qué música toca ahora: "lead:<rid>" (alguien va ganando), "tie" (empate en la ronda) o null.
+  musicKey() {
+    const st = this.state;
+    const inRound = st.phase === "round" || st.phase === "result" || (st.phase === "paused" && st.paused?.from !== "waiting");
+    if (!inRound) return null;
+    const poses = this.poses();
+    const lead = poses.findIndex((p) => p === "lead" || p === "win");
+    if (lead >= 0) return `lead:${st.dancers[lead].rid}`;
+    return st.phase === "result" ? null : "tie";
+  }
+
   changed(event = null) {
+    // Cambió quién va ganando (o pasó a empate): la canción y el baile vuelven a empezar juntos.
+    const key = this.musicKey();
+    if (key !== this.state.musicKey) {
+      this.state.musicKey = key;
+      if (key) this.state.loopEpoch = this.now();
+    }
     this.version++;
     this.save();
     if (event) this.pushFeed(event);
@@ -264,7 +287,14 @@ export class DanceShow {
       running: st.running,
       phase: st.phase,
       round: { n: st.round.n, endsAt: st.round.endsAt, remainingMs, totalMs: s.roundSeconds * 1000 },
-      music: { url: s.music.url, title: s.music.title, loopMs: s.music.durationMs, epoch: st.loopEpoch, playing: st.running && st.phase !== "paused", volume: s.volume, offsetMs: s.syncOffsetMs, sfxVolume: s.sfxVolume },
+      music: (() => {
+        const mode = st.musicKey ? st.musicKey.split(":")[0] : null;
+        const track = mode === "lead" ? s.music : mode === "tie" ? s.tieMusic : null;
+        return {
+          mode, url: track?.url || "", title: track?.title || "", loopMs: (track || s.music).durationMs, epoch: st.loopEpoch,
+          playing: Boolean(track?.url) && st.running && st.phase !== "paused", volume: s.volume, offsetMs: s.syncOffsetMs, sfxVolume: s.sfxVolume,
+        };
+      })(),
       champion: st.champion,
       dances: s.dances,
       dancers: st.dancers.map((d, i) => (d ? { ...this.publicEntry(d, i), pose: poses[i] } : null)),
@@ -463,9 +493,9 @@ export class DanceShow {
 
   // ---------- controles del dueño ----------
   updateSettings(patch) {
-    const prevLoop = this.settings.music.durationMs;
+    const prevTracks = JSON.stringify([this.settings.music, this.settings.tieMusic]);
     this.settings = cleanSettings({ ...this.settings, ...patch, overlayKey: this.settings.overlayKey }, this.settings);
-    if (prevLoop !== this.settings.music.durationMs) this.state.loopEpoch = this.now();
+    if (prevTracks !== JSON.stringify([this.settings.music, this.settings.tieMusic])) this.state.loopEpoch = this.now();
     this.recomputeDj();
     this.changed({ type: "settings" });
     return this.settings;
