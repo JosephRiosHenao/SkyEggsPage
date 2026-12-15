@@ -16,6 +16,8 @@ export const DEFAULTS = Object.freeze({
   autoConnect: true,
   roundSeconds: 120,
   resultSeconds: 10,
+  breakSeconds: 5,        // pausa entre el anuncio y la siguiente ronda ("siguiente ronda en…")
+  fadeSeconds: 0.15,      // fundido entre un emote y otro (coreografías)
   autoNext: true,
   keepLosersIfNoQueue: true,
   queueMax: 100,
@@ -54,10 +56,24 @@ const cleanUrl = (v) => {
   try { const u = new URL(s); return u.protocol === "https:" ? u.href : ""; } catch { return ""; }
 };
 
+// Coreografía de una canción: tramos [desde, hasta) en segundos de la vuelta, cada uno con su emote,
+// desfase (segundo del emote en el que empieza) y velocidad. Fuera de los tramos se usa el baile normal.
+const MAX_SEGMENTS = 24;
+const num = (v, lo, hi, def, step = 0.01) => { const n = Number(v); return Number.isFinite(n) ? Math.round(Math.min(hi, Math.max(lo, n)) / step) * step : def; };
+export function cleanChoreo(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, MAX_SEGMENTS).map((g) => ({
+    from: num(g?.from, 0, 600, 0), to: num(g?.to, 0, 600, 0),
+    anim: String(g?.anim ?? "").replace(/\D/g, "").slice(0, 20),
+    offset: num(g?.offset, 0, 120, 0), speed: num(g?.speed, 0.25, 3, 1),
+    label: cleanText(g?.label, 30),
+  })).filter((g) => g.anim && g.to > g.from).sort((a, b) => a.from - b.from);
+}
 const cleanTrack = (t, base) => ({
   url: cleanUrl(t?.url ?? base.url),
   title: cleanText(t?.title ?? base.title, 80),
   durationMs: clampInt(t?.durationMs ?? base.durationMs, 1000, 600_000, DEFAULTS.music.durationMs),
+  choreo: cleanChoreo(t?.choreo ?? base.choreo ?? []),
 });
 
 export function cleanSettings(input, base = DEFAULTS) {
@@ -67,6 +83,8 @@ export function cleanSettings(input, base = DEFAULTS) {
     autoConnect: s.autoConnect === undefined ? base.autoConnect : Boolean(s.autoConnect),
     roundSeconds: clampInt(s.roundSeconds ?? base.roundSeconds, 20, 900, DEFAULTS.roundSeconds),
     resultSeconds: clampInt(s.resultSeconds ?? base.resultSeconds, 3, 60, DEFAULTS.resultSeconds),
+    breakSeconds: clampInt(s.breakSeconds ?? base.breakSeconds ?? DEFAULTS.breakSeconds, 0, 60, DEFAULTS.breakSeconds),
+    fadeSeconds: Math.min(1, Math.max(0, Number(s.fadeSeconds ?? base.fadeSeconds ?? DEFAULTS.fadeSeconds) || 0)),
     autoNext: s.autoNext === undefined ? base.autoNext : Boolean(s.autoNext),
     keepLosersIfNoQueue: s.keepLosersIfNoQueue === undefined ? base.keepLosersIfNoQueue : Boolean(s.keepLosersIfNoQueue),
     queueMax: clampInt(s.queueMax ?? base.queueMax, 5, 500, DEFAULTS.queueMax),
@@ -246,13 +264,20 @@ export class DanceShow {
 
   poses() {
     const { phase, dancers, result } = this.state;
-    if (phase === "result" && result) return dancers.map((d, i) => (d ? (i === result.winnerSlot ? "win" : result.winnerSlot == null ? "dance" : "lose") : null));
+    // Final: ganador celebra y los demás pierden; en empate los empatados bailan y el resto, triste.
+    if (phase === "result" && result) {
+      if (result.winnerSlot != null) return dancers.map((d, i) => (d ? (i === result.winnerSlot ? "win" : "lose") : null));
+      const tied = new Set(result.tied || []);
+      return dancers.map((d, i) => (d ? (tied.has(i) ? "dance" : "lose") : null));
+    }
     if (phase !== "round" && !(phase === "paused" && this.state.paused?.from === "round")) return dancers.map((d) => (d ? "dance" : null));
     const scores = dancers.map((d) => d?.score || 0);
     const max = Math.max(...scores);
     const leaders = scores.filter((s) => s === max).length;
-    if (max <= 0 || leaders > 1) return dancers.map((d) => (d ? "dance" : null));
-    return dancers.map((d) => (d ? (d.score === max ? "lead" : "back") : null));
+    if (max <= 0) return dancers.map((d) => (d ? "dance" : null));
+    // 1 adelante → lead/back. 2 empatados arriba → ellos bailan el empate y el tercero, triste. 3 iguales → todos empate.
+    if (leaders === 1) return dancers.map((d) => (d ? (d.score === max ? "lead" : "back") : null));
+    return dancers.map((d) => (d ? (d.score === max ? "dance" : "back") : null));
   }
 
   // Los 3 que más le han donado a este bailarín (se conservan mientras siga en el escenario).
@@ -286,7 +311,7 @@ export class DanceShow {
       now,
       running: st.running,
       phase: st.phase,
-      round: { n: st.round.n, endsAt: st.round.endsAt, remainingMs, totalMs: s.roundSeconds * 1000 },
+      round: { n: st.round.n, endsAt: st.round.endsAt, remainingMs, totalMs: s.roundSeconds * 1000, startsAt: st.phase === "waiting" && st.running ? st.nextStartAt || 0 : 0 },
       music: (() => {
         const mode = st.musicKey ? st.musicKey.split(":")[0] : null;
         const track = mode === "lead" ? s.music : mode === "tie" ? s.tieMusic : null;
@@ -297,6 +322,8 @@ export class DanceShow {
       })(),
       champion: st.champion,
       dances: s.dances,
+      // Coreografías (tramos de emotes) de la canción del líder y la de empate; el juego las baila.
+      choreo: { lead: s.music.choreo || [], tie: s.tieMusic.choreo || [], fade: s.fadeSeconds },
       dancers: st.dancers.map((d, i) => (d ? { ...this.publicEntry(d, i), pose: poses[i] } : null)),
       queue: st.queue.map((e) => this.publicEntry(e)),
       dj: st.dj,
@@ -507,6 +534,7 @@ export class DanceShow {
     switch (name) {
       case "start":
         st.running = true;
+        st.nextStartAt = 0;   // el dueño dio Iniciar: sin pausa
         if (st.phase === "off") { st.phase = "waiting"; st.loopEpoch = now; }
         this.fillSlots();
         this.changed({ type: "start" });
@@ -620,6 +648,7 @@ export class DanceShow {
   maybeStartRound() {
     const st = this.state;
     if (!st.running || st.phase !== "waiting") return false;
+    if (st.nextStartAt && this.now() < st.nextStartAt) return false;   // pausa entre rondas
     if (!st.dancers.every((d) => d && d.state === "ready")) return false;
     const now = this.now();
     // Si el campeón ya no está en el escenario (lo quitaron o se fue), la cuenta vuelve a 1.
@@ -636,13 +665,13 @@ export class DanceShow {
   finishRound() {
     const st = this.state;
     const now = this.now();
-    // Ganador: más puntos; empate → quien llegó primero a ese puntaje. Nadie donó → sin ganador.
-    let winnerSlot = null;
-    st.dancers.forEach((d, i) => {
-      if (!d || !(d.score > 0)) return;
-      const w = winnerSlot == null ? null : st.dancers[winnerSlot];
-      if (!w || d.score > w.score || (d.score === w.score && d.scoreAt < w.scoreAt)) winnerSlot = i;
-    });
+    // Ganador: el único con más puntos. Si dos o tres terminan iguales (o nadie donó) es EMPATE:
+    // no hay ganador ni premio, y los empatados solo siguen si no hay nadie en la fila (ver rotate).
+    const present = [0, 1, 2].filter((i) => st.dancers[i]);
+    const max = Math.max(0, ...present.map((i) => st.dancers[i].score || 0));
+    const top = present.filter((i) => (st.dancers[i].score || 0) === max);
+    const winnerSlot = max > 0 && top.length === 1 ? top[0] : null;
+    const tied = winnerSlot == null ? top : [];
     const winner = winnerSlot == null ? null : st.dancers[winnerSlot];
     let rewardId = null;
     if (winner && this.settings.prizeRolls > 0) {
@@ -664,28 +693,36 @@ export class DanceShow {
       st.champion = null;
       st.nextRound = 1;
     }
-    st.result = { winnerSlot, winner: winner ? this.publicEntry(winner, winnerSlot) : null, prize: winner ? this.settings.prizeRolls : 0, endsAt: now + this.settings.resultSeconds * 1000, dethroned };
+    st.result = { winnerSlot, tied, winner: winner ? this.publicEntry(winner, winnerSlot) : null, prize: winner ? this.settings.prizeRolls : 0, endsAt: now + this.settings.resultSeconds * 1000, dethroned };
     st.phase = "result";
-    this.changed({ type: "winner", slot: winnerSlot, entry: st.result.winner, prize: st.result.prize, n: st.round.n, wins: st.champion?.wins || 0, dethroned });
+    this.changed({ type: "winner", slot: winnerSlot, entry: st.result.winner, prize: st.result.prize, n: st.round.n, wins: st.champion?.wins || 0, dethroned,
+      tied: tied.map((i) => this.publicEntry(st.dancers[i], i)), points: max });
   }
 
   // Después del anuncio: salen los perdedores (o los tres si nadie donó) y entran los siguientes.
+  // Siempre salen los 2 últimos (los que no ganaron). En empate, los empatados también salen,
+  // pero solo si hay gente en la fila para reemplazarlos; si no, siguen a la siguiente ronda.
   rotate() {
     const st = this.state;
     const ws = st.result?.winnerSlot;
-    const leaving = [0, 1, 2].filter((i) => st.dancers[i] && i !== ws);
-    // Si no hay a quién meter, los perdedores siguen (para no dejar el escenario vacío).
-    const canReplace = this.settings.keepLosersIfNoQueue ? Math.min(leaving.length, st.queue.length) : leaving.length;
-    // Salen primero los que llevan más tiempo en el escenario.
-    leaving.sort((a, b) => (st.dancers[a].joinedAt || 0) - (st.dancers[b].joinedAt || 0));
+    const tied = new Set(ws == null ? st.result?.tied || [] : []);
+    const byScore = (a, b) => (st.dancers[a].score || 0) - (st.dancers[b].score || 0) || (st.dancers[a].joinedAt || 0) - (st.dancers[b].joinedAt || 0);
+    const losers = [0, 1, 2].filter((i) => st.dancers[i] && i !== ws && !tied.has(i)).sort(byScore);
+    const tiedOut = [...tied].filter((i) => st.dancers[i]).sort((a, b) => (st.dancers[a].joinedAt || 0) - (st.dancers[b].joinedAt || 0));
+    let queueLeft = st.queue.length;
+    // Perdedores: salen; si no hay a quién meter y está activado "keepLosersIfNoQueue", siguen.
+    const losersOut = this.settings.keepLosersIfNoQueue ? losers.slice(0, Math.min(losers.length, queueLeft)) : losers;
+    queueLeft = Math.max(0, queueLeft - losersOut.length);
+    const leaving = [...losersOut, ...tiedOut.slice(0, queueLeft)];
     const gone = [];
-    for (const i of leaving.slice(0, canReplace)) { gone.push(this.publicEntry(st.dancers[i], i)); st.dancers[i] = null; }
+    for (const i of leaving) { gone.push(this.publicEntry(st.dancers[i], i)); st.dancers[i] = null; }
     for (const d of st.dancers) if (d) { d.score = 0; d.scoreAt = 0; }
     st.result = null;
     st.phase = "waiting";
+    // Pausa antes de la siguiente ronda (nunca arranca de golpe); la cuenta sale en pantalla.
+    st.nextStartAt = this.settings.autoNext ? this.now() + this.settings.breakSeconds * 1000 : 0;
     this.fillSlots();
-    this.changed({ type: "rotate", gone });
-    if (this.settings.autoNext) this.maybeStartRound();
+    this.changed({ type: "rotate", gone, nextStartAt: st.nextStartAt });
   }
 
   // Reloj: fin de ronda, fin del anuncio y avatares que nunca cargaron.
@@ -693,6 +730,7 @@ export class DanceShow {
     const st = this.state;
     const now = this.now();
     if (st.phase === "round" && now >= st.round.endsAt) this.finishRound();
+    else if (st.phase === "waiting" && st.nextStartAt && now >= st.nextStartAt) { st.nextStartAt = 0; this.maybeStartRound(); }
     else if (st.phase === "result" && st.result && now >= st.result.endsAt) this.rotate();
     // Sin juego conectado no hay quien cargue avatares: pasan como listos (sirve para probar las pantallas).
     for (const d of st.dancers) {

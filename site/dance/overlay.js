@@ -17,6 +17,8 @@
   const wantSfx = params.get("sfx") === "1" || (params.get("sfx") !== "0" && (view === "audio" || view === "all"));
   const sfx = wantSfx ? sfxEngine() : null;
   const play = (name, ...a) => sfx?.play(name, ...a);
+  // Nombres largos se recortan para que no se pisen en la barra.
+  const short = (s, max) => { const a = [...String(s || "")]; return a.length > max ? `${a.slice(0, max - 1).join("")}…` : a.join(""); };
   const giftImg = (g, cls = "gift-ico") => (g?.icon ? el("img", { class: cls, src: g.icon, alt: g.name || "", title: g.name || "" }) : el("span", { class: `${cls} gift-ico--txt` }, "🎁"));
 
   // ==================== BARRA DE ARRIBA ====================
@@ -97,7 +99,8 @@
       const grp = T.groups[i];
       seg.style.flexGrow = String(total > 0 ? 0.14 + 0.62 * (scores[i] / total) : 1 / 3);
       countTo(seg.score, scores[i]);
-      col.label.textContent = d ? d.display || d.name : "¡Escribe tu usuario!";
+      col.label.textContent = d ? short(d.display || d.name, 12) : "¡Escribe tu usuario!";
+      col.title = d ? `${d.display} (@${d.name})` : "";
       if (d?.avatar) { col.img.src = d.avatar; col.img.hidden = false; } else col.img.hidden = true;
       col.streak.textContent = d?.champion ? `🔥x${d.champion}` : "";
       const lead = d?.pose === "lead" || d?.pose === "win";
@@ -303,7 +306,15 @@
             e.entry.top?.length ? el("div", { class: "big__donors" }, el("span", {}, "Gracias a:"), ...e.entry.top.map((d, i) => el("span", { class: "big__donor" }, avatar(d.avatar, d.nick, i === 0 ? "ava--gold" : ""), d.nick))) : null,
             el("p", { class: "big__sub" }, `@${e.entry.name} · ¡Entra a SKY EGGS para recibir tu recompensa por ganar! 🥚`),
           ], "big--win", 7000, () => { play("winner"); if (A.root) confetti(A.root); });
-        } else big([el("p", { class: "big__kicker" }, "Ronda terminada"), el("p", { class: "big__sub" }, "Nadie donó esta vez · ¡siguientes bailarines!")], "big--round", 3000);
+        } else {
+          // Empate: nadie gana (ni premio). Los empatados siguen solo si no hay nadie en la fila.
+          const tied = e.tied || [];
+          big([
+            el("p", { class: "big__kicker" }, e.points > 0 ? "🤝 ¡EMPATE! 🤝" : "Ronda terminada"),
+            tied.length && e.points > 0 ? el("div", { class: "big__tied" }, ...tied.map((d) => el("span", { class: "big__donor" }, avatar(d.avatar, d.name), short(d.display || d.name, 14)))) : null,
+            el("p", { class: "big__sub" }, e.points > 0 ? `Empataron con ${e.points} puntos · ¡nadie gana esta vez!` : "Nadie donó esta vez · ¡siguientes bailarines!"),
+          ], "big--round", 4500, () => play("dethrone"));
+        }
         break;
       default:
     }
@@ -353,6 +364,12 @@
       else if (state.phase === "paused") ms = state.round.remainingMs;
       else if (state.phase === "result") ms = 0;
       const sec = Math.max(0, Math.ceil(ms / 1000));
+      // Pausa entre rondas: "SIGUIENTE RONDA EN N" en la barra.
+      if (T.round && state.phase === "waiting" && state.round.startsAt) {
+        const left = Math.max(0, Math.ceil((state.round.startsAt - (Date.now() + clockOffset)) / 1000));
+        const txt = left > 0 ? `SIGUIENTE RONDA EN ${left}` : "¡PREPÁRENSE!";
+        if (T.round.firstChild.textContent !== txt) { T.round.firstChild.textContent = txt; T.round.animate([{ transform: "scale(1.2)" }, { transform: "scale(1)" }], { duration: 300 }); }
+      }
       if (T.timer) {
         T.timer.textContent = fmtTime(ms);
         T.timer.classList.toggle("is-hurry", state.phase === "round" && sec <= 10);
