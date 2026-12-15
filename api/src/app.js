@@ -32,6 +32,7 @@ import * as R from "./reports.js";
 import { createInvite, listInvites, revokeInvite, peekInvite, acceptInvite, canInvite } from "./invites.js";
 import { history, historyTypes } from "./history.js";
 import { ingest as ingestWeb, recordHit, webReport, countryOf, langForCountry, purgeWebStats } from "./webstats.js";
+import { createDance } from "./danceRoutes.js";
 
 // Límite simple por clave (ventana deslizante en memoria).
 export class Limiter {
@@ -525,7 +526,11 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     },
   };
 
+  // Dance Zone (show en vivo de TikTok): ver danceRoutes.js.
+  const dance = createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requireAdmin, requireGame, checkOrigin });
+
   const routes = {
+    ...dance.routes,
     "GET /api/health": () => ({ ok: true }),
 
     "POST /api/visit": async (req) => {
@@ -1302,10 +1307,11 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     res.end(img.bytes);
   }
 
-  return async function handler(req, res) {
+  const handler = async function handler(req, res) {
     const url = new URL(req.url, "http://local");
     const route = routes[`${req.method} ${url.pathname}`];
     try {
+      if (url.pathname.startsWith("/api/dance/") && await dance.raw(req, res, url)) return;
       if (req.method === "GET" && url.pathname.startsWith("/api/files/")) return serveFile(req, res, url.pathname.slice(11));
       if (req.method === "GET" && url.pathname.startsWith("/api/media/asset/")) return await serveAsset(res, url.pathname.slice(17));
       if (!route) throw new HttpError(404, "not_found");
@@ -1322,4 +1328,6 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
       send(res, 500, { error: "server_error" });
     }
   };
+  handler.dance = dance;
+  return handler;
 }

@@ -333,7 +333,7 @@
         ["historial", "Historial", "🗂️"],
         !staffRank() && ["staff-guia", "Guía del staff", "🛡️"]] },
       { title: "Administración", show: isModJr(), items: [isAdmin() && ["admin-staff-ajustes", "Ajustes del staff", "⚙️"], !isAdmin() && ["admin-staff-ajustes", "Reglas del staff", "⚙️"],
-        isAdmin() && ["admin-web", "Métricas de la página", "📈"], isAdmin() && ["admin-suerte", "Prueba tu suerte", "🥚"], isAdmin() && ["admin-relink", "Re-vincular Discord", "🔁"], isMod() && ["admin-discord", "Bot de Discord", "🤖"], isMod() && ["mod-registro", "Registro", "🗂️"]] },
+        isAdmin() && ["admin-web", "Métricas de la página", "📈"], isAdmin() && ["admin-suerte", "Prueba tu suerte", "🥚"], isAdmin() && ["admin-relink", "Re-vincular Discord", "🔁"], isAdmin() && ["admin-dance", "Dance Zone (live)", "🕺"], isMod() && ["admin-discord", "Bot de Discord", "🤖"], isMod() && ["mod-registro", "Registro", "🗂️"]] },
     ].filter((g) => g.show !== false).map((g) => ({ ...g, items: g.items.filter(Boolean) })).filter((g) => g.items.length);
   }
   const allowedKeys = () => navGroups().flatMap((g) => g.items.map((i) => i[0]));
@@ -683,6 +683,10 @@
     "admin-web": async (s) => webMetrics(s),
     "admin-relink": modPage((b) => adminRelink(b), "Si alguien perdió el acceso a su Discord, genera un enlace privado: con él vincula su Discord nuevo y conserva todo lo que tenía."),
     "admin-discord": modPage((b) => adminDiscord(b), "Comprueba paso a paso que el bot pueda poner y quitar roles."),
+    // Dance Zone: el control vive en su propia página (/dance/control/), con la misma sesión.
+    "admin-dance": modPage((b) => b.append(
+      el("p", {}, "Show en vivo de TikTok: los usuarios del live escriben su usuario de Roblox, bailan en el place Dance Zone y compiten por regalos."),
+      el("a", { class: "btn btn--yolk", href: "/dance/control/" }, "🕺 Abrir el control del live")), "Solo el dueño."),
   };
 
   // ---------- Reportes de jugadores (casos con seguimiento) ----------
