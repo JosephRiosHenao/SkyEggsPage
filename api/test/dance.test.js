@@ -79,6 +79,22 @@ test("música: solo en la ronda; canción del líder si alguien gana, la de empa
   assert.equal(show.snapshot().music.mode, "tie");
 });
 
+test("coreografía: tramos válidos, ordenados y con límites; llegan al juego en el estado", () => {
+  const { show } = make();
+  show.updateSettings({ music: { url: "/api/dance/music/aaaaaaaaaaaaaaaaaaaaaaaa.mp3", durationMs: 8000, choreo: [
+    { from: 4, to: 8, anim: "507777268", offset: 0.5, speed: 1.2, label: "estribillo" },
+    { from: 0, to: 4, anim: "rbxassetid://507771019", offset: -3, speed: 9 },
+    { from: 5, to: 2, anim: "1" },            // al revés: se descarta
+    { from: 1, to: 2, anim: "" },             // sin emote: se descarta
+  ] } });
+  const c = show.snapshot().choreo.lead;
+  assert.equal(c.length, 2);
+  assert.deepEqual(c.map((g) => [g.from, g.to, g.anim]), [[0, 4, "507771019"], [4, 8, "507777268"]]);
+  assert.equal(c[0].offset, 0); assert.equal(c[0].speed, 3);
+  assert.equal(c[1].label, "estribillo");
+  assert.equal(show.snapshot().choreo.fade, 0.15);
+});
+
 test("anti-AFK: el juego reporta la inactividad del dueño y el control la ve", () => {
   const { show, adv } = make();
   show.gamePoll({ jobId: "j", idleSec: 0, rejoinAt: 840 });
@@ -126,19 +142,39 @@ test("ronda: arranca con 3 listos, puntos por regalo de cada bailarín, gana el 
   show.onGift({ tiktokId: "v2", giftName: "gg", diamonds: 1, count: 5 });          // Dancer2 +5 (sin mayúsculas)
   assert.deepEqual(show.poses(), ["back", "lead", "back"]);
   adv(1000);
-  show.onGift({ tiktokId: "v3", giftName: "Rose", diamonds: 1, count: 2 });        // empate 5-5
-  assert.deepEqual(show.poses(), ["dance", "dance", "dance"]);
+  show.onGift({ tiktokId: "v3", giftName: "Rose", diamonds: 1, count: 2 });        // empate 5-5 arriba
+  assert.deepEqual(show.poses(), ["dance", "dance", "back"], "los 2 empatados bailan; el tercero, triste");
+  show.onGift({ tiktokId: "v4", giftName: "GG", diamonds: 1, count: 1 });          // bob 6: gana
   adv(61_000); show.tick();
   assert.equal(show.state.phase, "result");
-  assert.equal(show.state.result.winnerSlot, 1, "empate: gana quien llegó primero");
+  assert.equal(show.state.result.winnerSlot, 1);
   assert.equal(prizes[0].rid, 102); assert.equal(prizes[0].rolls, 5);
   adv(6_000); show.tick();
-  // Salen los perdedores, entran los siguientes (cargando), el ganador sigue.
+  // Salen los perdedores, entran los siguientes (cargando), el ganador sigue. Pausa antes de la siguiente.
   assert.deepEqual(show.state.dancers.map((d) => d.name).sort(), ["bob", "dani", "eva"]);
   assert.equal(show.state.phase, "waiting");
   ready(show);
+  assert.equal(show.state.phase, "waiting", "no arranca de golpe: pausa entre rondas");
+  adv(6_000); show.tick();
   assert.equal(show.state.phase, "round");
   assert.equal(show.state.round.n, 2);
+});
+
+test("empate al final: sin ganador ni premio; sale el último; los empatados salen solo si hay fila", async () => {
+  const { show, prizes, adv } = make();
+  for (const [i, n] of ["alice_1", "bob", "carla", "dani"].entries()) await chat(show, `t${i}`, n);
+  show.action("start"); ready(show);
+  show.onGift({ tiktokId: "a", giftName: "Rose", diamonds: 1, count: 4 });
+  show.onGift({ tiktokId: "b", giftName: "GG", diamonds: 1, count: 4 });
+  show.onGift({ tiktokId: "c", giftName: "Ice Cream Cone", diamonds: 1, count: 1 });
+  adv(61_000); show.tick();
+  assert.equal(show.state.result.winnerSlot, null);
+  assert.deepEqual(show.state.result.tied, [0, 1]);
+  assert.deepEqual(show.poses(), ["dance", "dance", "lose"]);
+  assert.equal(prizes.length, 0);
+  adv(6_000); show.tick();
+  // 1 en la fila: sale carla (la última); los empatados siguen porque ya no queda nadie.
+  assert.deepEqual(show.state.dancers.map((d) => d.name), ["alice_1", "bob", "dani"]);
 });
 
 test("sin donaciones no hay ganador ni premio; sin fila los perdedores se quedan", async () => {
@@ -148,7 +184,7 @@ test("sin donaciones no hay ganador ni premio; sin fila los perdedores se quedan
   adv(61_000); show.tick();
   assert.equal(show.state.result.winnerSlot, null);
   assert.equal(prizes.length, 0);
-  adv(6_000); show.tick();
+  adv(6_000); show.tick(); adv(6_000); show.tick();
   assert.equal(show.state.dancers.filter(Boolean).length, 3);
   assert.equal(show.state.phase, "round");
 });
@@ -176,19 +212,19 @@ test("ronda = racha del campeón: sube mientras defiende, vuelve a 1 al derrocar
   for (const [who, c] of [["f1", 3], ["f2", 2], ["f3", 1], ["f4", 9]]) { show.onGift({ tiktokId: who, nick: who, giftName: "Rose", diamonds: 1, count: c }); adv(10); }
   assert.deepEqual(show.publicEntry(show.state.dancers[0]).top.map((d) => d.id), ["f4", "f1", "f2"], "top 3 por monedas");
   adv(61_000); show.tick();                       // gana alice_1 (campeona, 1 victoria)
-  adv(6_000); show.tick(); ready(show);
+  adv(6_000); show.tick(); ready(show); adv(6_000); show.tick();
   assert.equal(show.state.round.n, 2);
   assert.equal(show.state.dancers[0].score, 0, "solo se reinicia el puntaje");
   assert.equal(show.publicEntry(show.state.dancers[0]).top.length, 3, "la campeona conserva sus donadores");
   show.onGift({ tiktokId: "f5", giftName: "Rose", diamonds: 1, count: 1 });
-  adv(61_000); show.tick(); adv(6_000); show.tick(); ready(show);
+  adv(61_000); show.tick(); adv(6_000); show.tick(); ready(show); adv(6_000); show.tick();
   assert.equal(show.state.round.n, 3);
   assert.equal(show.state.champion.wins, 2);
   const challenger = show.state.dancers.findIndex((d) => d.name !== "alice_1");
   show.onGift({ tiktokId: "f6", giftName: ["Rose", "GG", "Ice Cream Cone"][challenger], diamonds: 1, count: 4 });
   adv(61_000); show.tick();
   assert.equal(show.state.result.dethroned.name, "alice_1");
-  adv(6_000); show.tick(); ready(show);
+  adv(6_000); show.tick(); ready(show); adv(6_000); show.tick();
   assert.equal(show.state.round.n, 1, "derrocada: vuelve a 1");
 });
 

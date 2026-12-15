@@ -163,6 +163,7 @@
     ui.dances = {};
     const dances = box("🕺 Bailes (ID de animación o de emote del catálogo)",
       ...Object.entries(DANCE_LABELS).map(([k, label]) => { ui.dances[k] = input({ value: st.dances[k], inputmode: "numeric" }); return field(label, ui.dances[k]); }),
+      field("Fundido entre emotes (s)", ui.fade = input({ type: "number", min: "0", max: "1", step: "0.05", value: String(st.fadeSeconds ?? 0.15) }), "Suaviza el cambio de un emote a otro en las coreografías (0 = corte seco)."),
       el("p", { class: "muted" }, "Sirven IDs de animación o de emotes de Roblox: el juego saca la animación del emote solo. El baile del líder y el de empate se cortan y vuelven a empezar con cada vuelta de su canción; los demás bailan seguido."));
 
     // Música: dos canciones. La del líder suena cuando alguien va ganando (con su baile) y la de
@@ -175,10 +176,11 @@
         dur: input({ value: (t.durationMs / 1000).toFixed(2), type: "number", step: "0.01", min: "1" }),
       };
       tr.file.addEventListener("change", () => uploadMusic(key));
+      tr.choreo = choreoEditor(tr, t.choreo || []);
       return tr;
     };
     ui.tracks = { music: trackUi("music", st.music), tieMusic: trackUi("tieMusic", st.tieMusic || { url: "", title: "", durationMs: 10000 }) };
-    const trackFields = (tr, label, hint) => [el("h3", {}, label), field("Subir canción (mp3/ogg/wav, máx. 12 MB)", tr.file, hint), field("Título", tr.title), field("Duración de cada vuelta (s)", tr.dur, "Se mide sola al subirla. Pon la duración del emote si quieres que la vuelta dure lo que el baile."), field("Enlace (se llena solo)", tr.url)];
+    const trackFields = (tr, label, hint) => [el("h3", {}, label), field("Subir canción (mp3/ogg/wav, máx. 12 MB)", tr.file, hint), field("Título", tr.title), field("Duración de cada vuelta (s)", tr.dur, "Se mide sola al subirla. Pon la duración del emote si quieres que la vuelta dure lo que el baile."), field("Enlace (se llena solo)", tr.url), tr.choreo.root];
     ui.volume = input({ type: "range", min: "0", max: "1", step: "0.05", value: String(st.volume) });
     ui.offset = input({ type: "number", step: "10", value: String(st.syncOffsetMs), min: "-2000", max: "2000" });
     ui.previewOn = check({});
@@ -202,6 +204,7 @@
     // Ronda
     ui.roundSec = input({ type: "number", min: "20", max: "900", value: String(st.roundSeconds) });
     ui.resultSec = input({ type: "number", min: "3", max: "60", value: String(st.resultSeconds) });
+    ui.breakSec = input({ type: "number", min: "0", max: "60", value: String(st.breakSeconds ?? 5) });
     ui.autoNext = check({ checked: st.autoNext });
     ui.keepLosers = check({ checked: st.keepLosersIfNoQueue });
     ui.prize = input({ type: "number", min: "0", max: "10", value: String(st.prizeRolls) });
@@ -209,7 +212,8 @@
     ui.queueMax = input({ type: "number", min: "5", max: "500", value: String(st.queueMax) });
     const round = box("⏱ Rondas y premio",
       field("Duración de la ronda (s)", ui.roundSec),
-      field("Tiempo del anuncio del ganador (s)", ui.resultSec),
+      field("Tiempo del anuncio del ganador o del empate (s)", ui.resultSec),
+      field("Pausa antes de la siguiente ronda (s)", ui.breakSec, "Sale «Siguiente ronda en…» en el live. 0 = empieza en cuanto estén listos."),
       field("Premio del ganador: tiradas de huevo en Sky Eggs", ui.prize, "0 = sin premio. Llega con animación al entrar a Sky Eggs, aunque nunca haya jugado."),
       field("DJ cuando nadie ha donado", ui.djDefault),
       field("Máximo de personas en la fila", ui.queueMax),
@@ -255,7 +259,8 @@
       slotGifts: ui.slotGifts.map(gift), bumpGift: gift(ui.bump), frontGift: gift(ui.front),
       pointsMode: ui.points.value,
       dances: Object.fromEntries(Object.entries(ui.dances).map(([k, i]) => [k, i.value.trim()])),
-      ...Object.fromEntries(Object.entries(ui.tracks).map(([k, tr]) => [k, { url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000) }])),
+      ...Object.fromEntries(Object.entries(ui.tracks).map(([k, tr]) => [k, { url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000), choreo: tr.choreo.value() }])),
+      fadeSeconds: Number(ui.fade.value), breakSeconds: Number(ui.breakSec.value),
       volume: Number(ui.volume.value), sfxVolume: Number(ui.sfxVolume.value), syncOffsetMs: Number(ui.offset.value),
       roundSeconds: Number(ui.roundSec.value), resultSeconds: Number(ui.resultSec.value),
       autoNext: ui.autoNext.checked, keepLosersIfNoQueue: ui.keepLosers.checked,
@@ -263,6 +268,112 @@
     };
   }
   const saveSettings = (extra = {}) => api("/api/mod/dance/settings", { ...readSettings(), ...extra });
+
+  // ---------- Editor de coreografía ----------
+  // Tramos de la canción con su emote: [desde, hasta) en segundos, emote, desfase (segundo del emote
+  // donde empieza) y velocidad. Línea de tiempo con los tramos y vista previa: suena la canción aquí,
+  // una raya marca el segundo actual y «Inicio aquí» / «Fin aquí» copian ese segundo al tramo elegido.
+  const SEG_COLORS = ["#FF4FA0", "#2FA8FF", "#FFA31A", "#7CFF9B", "#B36BFF", "#FFD23F"];
+  function choreoEditor(tr, initial) {
+    const rows = el("div", { class: "segs" });
+    const line = el("div", { class: "tl" });
+    const head = el("div", { class: "tl__head" });
+    const clock = el("span", { class: "tl__clock" }, "0.00 s");
+    let audio = null;
+    let raf = 0;
+    let selected = null;
+    const durS = () => Math.max(1, Number(tr.dur.value) || 10);
+    const n = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+
+    function row(g = {}) {
+      const f = {
+        label: input({ value: g.label || "", placeholder: "Nombre (opcional)" }),
+        from: input({ type: "number", step: "0.05", min: "0", value: String(g.from ?? 0) }),
+        to: input({ type: "number", step: "0.05", min: "0", value: String(g.to ?? 2) }),
+        anim: input({ value: g.anim || "", placeholder: "ID emote/animación", inputmode: "numeric" }),
+        offset: input({ type: "number", step: "0.05", min: "0", value: String(g.offset ?? 0) }),
+        speed: input({ type: "number", step: "0.05", min: "0.25", max: "3", value: String(g.speed ?? 1) }),
+      };
+      const r = el("div", { class: "seg" },
+        el("span", { class: "seg__dot" }),
+        f.label,
+        el("label", {}, "Desde", f.from), el("label", {}, "Hasta", f.to),
+        el("label", { class: "seg__anim" }, "Emote", f.anim),
+        el("label", {}, "Desfase", f.offset), el("label", {}, "Vel.", f.speed),
+        btn("Inicio aquí", "btn--small", () => { if (audio) { f.from.value = audio.currentTime.toFixed(2); draw(); } else flash("Primero toca ▶ Escuchar", "warn"); }),
+        btn("Fin aquí", "btn--small", () => { if (audio) { f.to.value = audio.currentTime.toFixed(2); draw(); } else flash("Primero toca ▶ Escuchar", "warn"); }),
+        btn("✕", "btn--small btn--red", () => { r.remove(); draw(); }));
+      r.fields = f;
+      r.addEventListener("focusin", () => { selected = r; draw(); });
+      Object.values(f).forEach((i) => i.addEventListener("input", draw));
+      rows.append(r);
+      return r;
+    }
+    const list = () => [...rows.children].map((r) => ({
+      label: r.fields.label.value.trim(), from: n(r.fields.from.value), to: n(r.fields.to.value), anim: r.fields.anim.value.replace(/\D/g, ""),
+      offset: n(r.fields.offset.value), speed: n(r.fields.speed.value, 1), r,
+    }));
+    function draw() {
+      const D = durS();
+      const segs = list();
+      line.replaceChildren(head, ...segs.map((g, i) => {
+        const bad = !g.anim || g.to <= g.from || segs.some((o) => o !== g && o.from < g.to && g.from < o.to);
+        g.r.classList.toggle("seg--bad", bad);
+        g.r.classList.toggle("seg--sel", g.r === selected);
+        g.r.querySelector(".seg__dot").style.background = SEG_COLORS[i % SEG_COLORS.length];
+        const b = el("div", { class: `tl__seg${bad ? " tl__seg--bad" : ""}`, title: `${g.from}–${g.to} s · ${g.anim || "sin emote"}` }, g.label || g.anim || "?");
+        b.style.left = `${Math.min(100, (g.from / D) * 100)}%`;
+        b.style.width = `${Math.max(0.5, ((Math.min(g.to, D) - g.from) / D) * 100)}%`;
+        b.style.background = SEG_COLORS[i % SEG_COLORS.length];
+        b.addEventListener("click", () => { selected = g.r; g.r.fields.anim.focus(); draw(); });
+        return b;
+      }));
+    }
+    function tick() {
+      if (!audio) return;
+      const D = durS();
+      // La vista previa repite la vuelta igual que en el live (duración de la vuelta).
+      if (audio.currentTime >= D) audio.currentTime = 0;
+      head.style.left = `${(audio.currentTime / D) * 100}%`;
+      clock.textContent = `${audio.currentTime.toFixed(2)} s`;
+      const now = list().find((g) => audio.currentTime >= g.from && audio.currentTime < g.to);
+      [...rows.children].forEach((r) => r.classList.toggle("seg--now", now?.r === r));
+      raf = requestAnimationFrame(tick);
+    }
+    const playBtn = btn("▶ Escuchar", "btn--small", (b) => {
+      if (audio) { audio.pause(); audio = null; cancelAnimationFrame(raf); b.textContent = "▶ Escuchar"; return; }
+      const url = tr.url.value.trim();
+      if (!url) return flash("Primero sube la canción", "warn");
+      audio = new Audio(url);
+      audio.loop = true;
+      audio.play().catch(() => flash("No se pudo reproducir", "bad"));
+      b.textContent = "⏹ Parar";
+      tick();
+    });
+    for (const g of initial) row(g);
+    const root = el("div", { class: "choreo" },
+      el("h4", {}, "💃 Coreografía (emotes por partes de la canción)"),
+      el("p", { class: "muted" }, "Cada tramo dice qué emote hace el bailarín sincronizado en esa parte de la canción. «Desfase» = en qué segundo del emote empieza; «Vel.» = velocidad (1 = normal). Fuera de los tramos hace su baile normal. Toca ▶ Escuchar y usa «Inicio aquí» / «Fin aquí» para marcar los tiempos al ritmo."),
+      line,
+      el("div", { class: "row" }, playBtn, clock,
+        btn("+ Agregar tramo", "btn--small btn--go", () => {
+          const segs = list();
+          const from = segs.length ? Math.max(...segs.map((g) => g.to)) : 0;
+          const r = row({ from: +from.toFixed(2), to: +Math.min(durS(), from + 2).toFixed(2), anim: "" });
+          selected = r; r.fields.anim.focus(); draw();
+        }),
+        btn("Dividir en partes iguales", "btn--small", () => {
+          const segs = list();
+          if (!segs.length) return flash("Agrega primero los tramos (con su emote)", "warn");
+          const step = durS() / segs.length;
+          segs.forEach((g, i) => { g.r.fields.from.value = (i * step).toFixed(2); g.r.fields.to.value = ((i + 1) * step).toFixed(2); });
+          draw();
+        })),
+      rows);
+    tr.dur.addEventListener("input", draw);
+    setTimeout(draw, 0);
+    return { root, value: () => list().filter((g) => g.anim && g.to > g.from).map(({ r, ...g }) => g) };
+  }
 
   // Sube la canción y mide su duración con el navegador.
   async function uploadMusic(key) {
@@ -392,7 +503,7 @@
         join: () => `✅ ${e.entry?.name} → ${e.where === "dancer" ? "escenario" : `fila #${e.position}`}`,
         reject: () => `⚠️ ${e.entry?.name}: no cargó en el juego (${e.reason})`,
         round_start: () => `▶ Ronda ${e.n}`,
-        winner: () => (e.entry ? `🏆 Ganó ${e.entry.name} (+${e.prize} huevos)` : "Ronda sin ganador"),
+        winner: () => (e.entry ? `🏆 Ganó ${e.entry.name} (+${e.prize} huevos)` : e.points > 0 ? `🤝 Empate a ${e.points}: ${(e.tied || []).map((d) => d.name).join(" y ")} (sin premio)` : "Ronda sin donaciones (sin ganador)"),
         tiktok: () => `📡 TikTok: ${e.state} ${e.detail || ""}`,
         game: () => (e.alive ? "🎮 Juego conectado" : "🎮 Juego desconectado"),
       }[e.type];
