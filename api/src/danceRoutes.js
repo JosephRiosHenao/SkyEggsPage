@@ -39,6 +39,7 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
       donors: show.topDonors(10),
       tiktokStatus: show.tiktok,
       gameJob: show.gameJob,
+      gameIdle: show.idleNow(),
       screens: { ...screens },
       eulerKey: Boolean(cfg.dance?.eulerApiKey),
     };
@@ -160,7 +161,7 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
     "POST /api/game/dance/poll": async (req) => {
       requireGame(req);
       const b = await readJson(req, 1024);
-      show.gamePoll({ jobId: b?.jobId });
+      show.gamePoll({ jobId: b?.jobId, idleSec: b?.idleSec, rejoinAt: b?.rejoinAt });
       const since = Number(b?.v) || 0;
       if (since === show.version) await show.waitChange(since, POLL_HOLD_MS);
       show.gamePoll({ jobId: b?.jobId });

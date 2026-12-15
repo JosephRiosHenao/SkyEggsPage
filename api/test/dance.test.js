@@ -60,6 +60,18 @@ test("fotos: la de TikTok primero; si no tiene, la de Roblox (donadores y DJ)", 
   assert.equal(show.state.dj.avatar, "https://tr.rbxcdn.com/dani");
 });
 
+test("anti-AFK: el juego reporta la inactividad del dueño y el control la ve", () => {
+  const { show, adv } = make();
+  show.gamePoll({ jobId: "j", idleSec: 0, rejoinAt: 840 });
+  assert.equal(show.idleNow().sec, 0);
+  show.gamePoll({ jobId: "j", idleSec: 400, rejoinAt: 840 });
+  adv(10_000);
+  assert.equal(show.idleNow().sec, 410);
+  assert.equal(show.idleNow().rejoinAt, 840);
+  show.gamePoll({ jobId: "j" });                      // segunda llamada del long-poll: no borra el dato
+  assert.equal(show.idleNow().sec, 410);
+});
+
 test("intervenciones del dueño: donación falsa (no cuenta para el DJ) y agregar usuario a mano", async () => {
   const { show } = make();
   assert.equal((await show.action("addUser", { name: "alice_1" })).ok, true);

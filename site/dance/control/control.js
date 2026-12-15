@@ -91,6 +91,20 @@
         if (r.ok) { ui.addName.value = ""; ui.addNick.value = ""; }
         return r.ok ? r : { ok: false, error: ({ invalid: "ese usuario no existe en Roblox", taken: "ya está en la fila o bailando", already_in: "ya está", bad_username: "usuario no válido", queue_full: "la fila está llena" })[r.reason || r.error] || r.reason || r.error };
       }, "Agregado"))),
+      // Varios a la vez (para llenar la fila y probar): uno por línea, o separados por comas o espacios.
+      ui.bulk = el("textarea", { class: "input", rows: "3", placeholder: "Varios usuarios de Roblox: uno por línea, o separados por comas" }),
+      el("div", { class: "row" }, btn("➕ Agregar todos a la fila", "btn--go", (b) => act(b, async () => {
+        const names = [...new Set(ui.bulk.value.split(/[\s,;]+/).map((x) => x.trim().replace(/^@/, "")).filter(Boolean))].slice(0, 50);
+        if (!names.length) return { ok: false, error: "escribe al menos un usuario" };
+        const res = { ok: 0, bad: [] };
+        for (const name of names) {
+          const r = await api("/api/mod/dance/action", { action: "addUser", name }).catch((e) => ({ ok: false, reason: e.message }));
+          if (r.ok) res.ok++; else res.bad.push(`${name} (${({ invalid: "no existe", taken: "ya está", already_in: "ya está", bad_username: "no válido", queue_full: "fila llena" })[r.reason || r.error] || r.reason || r.error})`);
+        }
+        ui.bulk.value = res.bad.map((x) => x.split(" (")[0]).join("\n");
+        flash(`Agregados: ${res.ok}${res.bad.length ? ` · No se pudo: ${res.bad.join(", ")}` : ""}`, res.bad.length ? "warn" : "ok");
+        return { ok: true };
+      }))),
       el("p", { class: "muted" }, "En la fila: ↑ sube 1 puesto, ⤒ lo pasa al inicio, ✕ lo quita."));
     const stage = box("💃 Escenario", ui.stage, ui.dj, el("div", { class: "row" }, btn("🎧 Reiniciar DJ (borra donaciones)", "btn--small", (b) => confirm("¿Borrar el total de donaciones? El DJ vuelve a ser el dueño.") && action("resetDj", {}, "DJ reiniciado")(b))));
     const queue = box("📋 Fila", ui.queue, el("div", { class: "row" }, btn("Vaciar fila", "btn--small btn--red", (b) => confirm("¿Vaciar toda la fila?") && action("clearQueue", {}, "Fila vacía")(b))));
@@ -273,6 +287,13 @@
     ui.ttState.textContent = tt[0]; ui.ttState.className = `pill pill--${tt[1]}`;
     ui.ttDetail.textContent = [s.tiktokStatus?.detail, s.tiktok.viewers ? `👀 ${s.tiktok.viewers}` : ""].filter(Boolean).join(" · ");
 
+    // Anti-AFK: Roblox saca a los 20 min sin tocar su ventana; el juego te reconecta solo a los 14.
+    const idle = s.gameIdle || { sec: 0, rejoinAt: 840 };
+    const idleMin = Math.floor(idle.sec / 60);
+    const leftMin = Math.max(0, Math.ceil((idle.rejoinAt - idle.sec) / 60));
+    if (!ui.idleWarn) { ui.idleWarn = el("div", { class: "note note--warn idle" }); document.querySelector(".bar").after(ui.idleWarn); }
+    ui.idleWarn.hidden = idle.sec < 300;
+    ui.idleWarn.textContent = `⚠️ Llevas ${idleMin} min sin tocar la ventana de Roblox. Haz un clic en ella para que no te reconecte (lo hará solo en ~${leftMin} min, con unos segundos de carga en el live).`;
     const ready = s.dancers.filter((d) => d?.state === "ready").length;
     const sc = s.screens || {};
     const item = (ok, text, warn) => el("li", { class: ok ? "is-ok" : warn ? "is-warn" : "is-bad" }, ok ? "✅ " : warn ? "⚠️ " : "❌ ", text);
