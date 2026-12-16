@@ -349,6 +349,8 @@ export class DanceShow {
     if (!inRound) return st.phase === "waiting" ? "tie" : null;
     const poses = this.poses();
     const lead = poses.findIndex((p) => p === "lead" || p === "win");
+    // Momento del trend en el empate: suena el trend mientras ese bailarín se tira el paso.
+    if (lead < 0 && st.spot && this.now() < st.spot.until && this.currentTrend()) return `trend:${st.trend}`;
     // Trend: solo cuando alguien va ganando; sigue sin reiniciarse aunque cambie el líder.
     if (lead >= 0) return this.currentTrend() ? `trend:${st.trend}` : `lead:${st.dancers[lead].rid}`;
     return "tie";
@@ -930,6 +932,18 @@ export class DanceShow {
         const nick = cleanText(args.nick, 30) || "Admin";
         return this.onGift({ tiktokId: `admin:${nick.toLowerCase()}`, nick, giftId: info.id, giftName: g.name || info.name, diamonds: info.diamonds || 1, count: clampInt(args.count, 1, 10_000, 1), fake: true });
       }
+      // Puntos del dueño a un bailarín (también en live): solo mueve la barra. No sale como regalo ni
+      // como donador (no aparenta una donación que nadie hizo).
+      case "addPoints": {
+        const slot = clampInt(args.slot, 0, 2, 0);
+        const d = st.dancers[slot];
+        if (st.phase !== "round" || !d) return { ok: false, error: "no_round" };
+        const n = clampInt(args.points, -100_000, 100_000, 1);
+        d.score = Math.max(0, (d.score || 0) + n);
+        d.scoreAt = this.now();
+        this.changed({ type: "points", slot, points: n, entry: this.publicEntry(d, slot) });
+        return { ok: true, score: d.score };
+      }
       // Agregar a alguien a la fila a mano (por si no lo detectó el chat).
       case "addUser": {
         const name = (USERNAME_RE.exec(cleanText(args.name, 21)) || [])[1];
@@ -970,7 +984,7 @@ export class DanceShow {
     st.phase = "round";
     st.spot = null;
     this.tieSince = now;
-    this.spotTurn = 0;
+    this.spotDone = new Set();
     st.trend = this.pickTrend();   // trend al azar de esta ronda (null si no hay); suena cuando alguien va ganando
     this.cue("round", { ms: 3000, auto: true });
     this.changed({ type: "round_start", n: st.round.n, trend: this.currentTrend()?.title || null });
@@ -1133,17 +1147,23 @@ export class DanceShow {
     const sp = this.settings.spotlight;
     if (st.spot && now >= st.spot.until) { st.spot = null; this.tieSince = now; this.changed(); }
     if (st.phase !== "round") return;
+    if (st.spot) return;
     if (st.musicKey !== "tie") { this.tieSince = now; return; }
-    if (!sp.enabled || st.spot) return;
+    if (!sp.enabled) return;
     if (now - (this.tieSince || now) < sp.every * 1000 || st.round.endsAt - now < (sp.seconds + 3) * 1000) return;
     // Por turnos entre los que bailan el empate (los que van atrás, no).
     const poses = this.poses();
-    const can = [0, 1, 2].filter((i) => st.dancers[i] && poses[i] === "dance");
+    // Una sola vez por bailarín en cada ronda, por turnos.
+    this.spotDone = this.spotDone || new Set();
+    const can = [0, 1, 2].filter((i) => st.dancers[i] && poses[i] === "dance" && !this.spotDone.has(st.dancers[i].rid));
     if (!can.length) return;
-    const slot = can[(this.spotTurn || 0) % can.length];
-    this.spotTurn = (this.spotTurn || 0) + 1;
-    st.spot = { slot, until: now + sp.seconds * 1000 };
-    this.cue("leader", { slot, ms: sp.seconds * 1000, auto: true });
+    const slot = can[0];
+    this.spotDone.add(st.dancers[slot].rid);
+    // Dura una vuelta del trend (tope 20 s); sin trend, `seconds`.
+    const trend = this.currentTrend();
+    const ms = trend ? Math.min(20_000, Math.max(3000, trend.durationMs || sp.seconds * 1000)) : sp.seconds * 1000;
+    st.spot = { slot, until: now + ms };
+    this.cue("leader", { slot, ms, auto: true });
     this.changed({ type: "spot", slot, entry: this.publicEntry(st.dancers[slot], slot), trend: this.currentTrend()?.title || null });
   }
 

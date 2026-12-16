@@ -804,6 +804,8 @@
         d.state === "loading" ? el("p", { class: "pill pill--warn" }, "Cargando en el juego…") : null,
         d.top?.length ? el("p", { class: "dancer__donors" }, ...d.top.map((t, k) => el("span", {}, `${k === 0 ? "⭐" : ""}${t.nick} ${t.coins}`))) : null,
         s.phase === "round" && s.tiktokStatus?.state !== "live" ? el("div", { class: "row row--center" }, ...[1, 10, 100].map((n) => btn(`🎁 +${n}`, "btn--small btn--gift", (b) => action("fakeGift", { slot: i, count: n, nick: ui.fakeNick.value.trim() || "Admin" })(b)))) : null,
+        // Puntos directos (también en live): solo mueven la barra, sin alerta de regalo.
+        s.phase === "round" ? el("div", { class: "row row--center" }, ...[1, 10, 100, -10].map((n) => btn(`${n > 0 ? "+" : ""}${n} pts`, "btn--small", (b) => action("addPoints", { slot: i, points: n })(b)))) : null,
         el("div", { class: "row row--center" },
           d.state === "loading" ? btn("Marcar listo", "btn--small", action("markReady", { rid: d.rid })) : null,
           btn("Quitar", "btn--small btn--red", action("remove", { rid: d.rid }, "Quitado"))),

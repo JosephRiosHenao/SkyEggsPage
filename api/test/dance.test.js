@@ -520,3 +520,23 @@ test("empate largo: un bailarín a la vez se tira el trend (pose spot) y rota", 
   const { lineFor } = await import("../src/danceVoice.js");
   assert.ok(lineFor({ type: "spot", entry: { name: "bob" } }).includes("bob"));
 });
+
+test("momento del trend: suena el trend, una vez por bailarín; puntos del dueño también en live", async () => {
+  const { show, adv } = make();
+  show.updateSettings({ roundSeconds: 200, spotlight: { every: 10, seconds: 5 },
+    trends: [{ id: "t1", title: "T", url: "/api/dance/music/t.mp3", durationMs: 6000, anim: "507770677" }] });
+  for (const [i, n] of ["alice_1", "bob", "carla"].entries()) await chat(show, `t${i}`, n);
+  show.action("start"); ready(show);
+  const slots = [];
+  for (let k = 0; k < 12; k++) {
+    adv(10_000); show.tick();
+    if (show.state.spot) { slots.push(show.state.spot.slot); assert.match(show.state.musicKey, /^trend:/); }
+    adv(6000); show.tick();
+    assert.equal(show.state.musicKey, "tie");
+  }
+  assert.deepEqual(slots, [0, 1, 2], "una vez cada uno");
+  show.setTiktok({ state: "live" });
+  assert.equal(show.action("fakeGift", { slot: 1, count: 5 }).error, "live_on");
+  assert.equal(show.action("addPoints", { slot: 1, points: 10 }).score, 10);
+  assert.deepEqual(show.poses(), ["back", "lead", "back"]);
+});
