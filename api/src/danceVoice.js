@@ -289,6 +289,13 @@ export function lineFor(e) {
       }
       return e.points > 0 ? pick(["¡Empate! ¡Qué ronda tan reñida!", "¡Empate total! ¡Nadie se dejó ganar!", "¡Quedaron iguales! ¡Qué batalla!", "¡Empate! ¡Estuvo durísimo!"]) : null;
     }
+    // Empate largo: un bailarín se tira el paso del trend. Sutil: cuenta lo que pasa en la pista, sin pedir nada.
+    case "spot": {
+      const n = spoken(e.entry?.display || e.entry?.name);
+      return pick([`¡Momento de ${n}! A ver ese paso del trend.`, `¡${n} se luce con el trend!`, `¡Miren a ${n} tirándose el paso!`, `¡Turno de ${n}! ¡Ese paso está buenísimo!`,
+        `¡${n} saca el trend! El que va arriba lo baila toda la ronda.`, `¡Qué paso, ${n}! Quien se ponga adelante, se queda con el trend.`, `¡Sigue el empate! ${n} prueba el paso del trend.`,
+        `¡Empate total! ¿Quién se quedará con el trend? Por ahora lo intenta ${n}.`, `¡${n} calienta la pista con el trend!`]);
+    }
     case "narrate": return e.text;
     default: return null;
   }
