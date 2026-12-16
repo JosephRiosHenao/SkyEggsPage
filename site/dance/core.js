@@ -432,15 +432,28 @@
 
   // ---------- narrador (mp3 de Edge-TTS que genera la API) ----------
   // Cola: una frase a la vez. Mientras habla, la música baja (music.duck).
-  function voicePlayer(music) {
+  // sinkId: id del dispositivo de salida (p. ej. un cable de audio virtual). Con sinkId usa un
+  // AudioContext propio con esa salida; sin él, el de la música (con su limitador).
+  function voicePlayer(music, { sinkId = "" } = {}) {
     const queue = [];
     let busy = false;
+    let own = null;
+    const output = () => {
+      if (!sinkId) return audioOut();
+      if (!own) {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "playback" });
+        if (ctx.setSinkId) ctx.setSinkId(sinkId).catch(() => {});
+        own = { ctx, input: ctx.destination };
+      }
+      if (own.ctx.state === "suspended") own.ctx.resume().catch(() => {});
+      return own;
+    };
     async function next() {
       if (busy || !queue.length) return;
       busy = true;
       const { url, volume } = queue.shift();
       try {
-        const { ctx, input } = audioOut();
+        const { ctx, input } = output();
         const buf = await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
         const src = ctx.createBufferSource();
         const gain = ctx.createGain();
@@ -454,7 +467,10 @@
       busy = false;
       setTimeout(next, 250);
     }
-    return { say(url, volume) { if (queue.length < 4) queue.push({ url, volume }); next(); } };
+    return {
+      say(url, volume) { if (queue.length < 4) queue.push({ url, volume }); next(); },
+      unlock() { return output().ctx.resume(); },
+    };
   }
 
   // ---------- recarga sola con la versión nueva ----------

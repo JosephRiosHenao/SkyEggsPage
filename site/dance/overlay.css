@@ -222,3 +222,9 @@ body { font-family: var(--body); font-weight: 800; color: #fff; -webkit-font-smo
 /* Cómo jugar (letrero fijo que rota, sin sonido) */
 .top__how { justify-self: center; max-width: 92%; padding: .15em .9em; border-radius: 999px; font-size: calc(var(--u) * 2.7); background: rgba(10,14,40,.55); box-shadow: 0 0 0 2px rgba(255,255,255,.45); text-shadow: var(--stroke); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top__howtxt { display: inline-block; }
+/* Pantalla «Voz del narrador» (se abre en Chrome, no en LIVE Studio) */
+.vbox { position: fixed; inset: 0; display: grid; place-content: center; gap: 14px; padding: 24px; text-align: center; font-size: 18px; max-width: 560px; margin: 0 auto; }
+.vbox h1 { margin: 0; font-family: var(--display); font-weight: 400; }
+.vsel { font: inherit; padding: 10px; border-radius: 12px; }
+.vbtn { position: static; }
+.vstatus { font-weight: 700; }
