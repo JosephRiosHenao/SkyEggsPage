@@ -271,6 +271,7 @@ export class DanceShow {
       camera: cleanCamera(st.camera),
       camCue: st.camCue || null,          // plano especial momentáneo { id, type, slot, ms }
       session: st.session || null,        // id del live en curso (métricas)
+      dayMode: ["day", "night"].includes(st.dayMode) ? st.dayMode : "auto",   // ciclo de día y noche del escenario
     };
     this.lastJoinAt = this.now();         // para el aviso "escribe tu usuario"
     this.lastPromptAt = 0;
@@ -428,6 +429,7 @@ export class DanceShow {
       })(),
       champion: st.champion,
       showPrize: s.showPrize,
+      dayMode: st.dayMode,
       camera: st.camera,
       camCue: st.camCue,
       dances: s.dances,
@@ -795,6 +797,14 @@ export class DanceShow {
       case "camCue": {
         const type = String(args.type || "");
         if (!this.cue(type, { slot: args.slot == null ? null : clampInt(args.slot, 0, 2, 0), ms: args.ms })) return { ok: false, error: "bad_cue" };
+        this.changed();
+        return { ok: true };
+      }
+      // Día y noche del escenario: auto (cambia con las rondas) o fijo en día / noche.
+      case "dayMode": {
+        const mode = String(args.mode || "");
+        if (!["auto", "day", "night"].includes(mode)) return { ok: false, error: "bad_mode" };
+        st.dayMode = mode;
         this.changed();
         return { ok: true };
       }

@@ -307,6 +307,7 @@
   const SHOT_LIST = [["wide", "🌄", "General"], ["leader", "🔥", "El que gana"], ["dj", "🎧", "DJ"], ["d1", "💗", "Bailarín 1"], ["d2", "💙", "Bailarín 2"], ["d3", "🧡", "Bailarín 3"],
     ["orbit", "🌀", "Órbita"], ["sweep", "↔️", "Barrido"], ["dolly", "🎞️", "Acercamiento"], ["low", "🦶", "Contrapicado"], ["custom", "🕹️", "Libre"]];
   const camButtons = [];
+  const dayButtons = [];
   const camInputs = {};
   let camTimer = 0;
   let camPatch = {};
@@ -321,6 +322,7 @@
   function paintCamera() {
     const c = S?.camera;
     if (!c) return;
+    for (const b of dayButtons) b.classList.toggle("btn--go", (S.dayMode || "auto") === b.dataset.day);
     for (const b of camButtons) b.classList.toggle("is-on", c.mode === "manual" ? b.dataset.shot === c.shot : b.dataset.shot === c.mode);
     for (const [k, i] of Object.entries(camInputs)) {
       if (document.activeElement === i) continue;
@@ -351,7 +353,15 @@
       btn("💥 Sacudida", "btn--small", camCue("shake")), btn("🔍 Golpe de zoom", "btn--small", camCue("punch")),
       btn("🔄 Giro 360°", "btn--small", camCue("spin", { ms: 5000 })), btn("🎧 Flash al DJ", "btn--small", camCue("dj", { ms: 4000 })),
       btn("🔥 Flash al líder", "btn--small", camCue("leader", { ms: 4000 })));
-    if (compact) return box("🎥 Cámara rápida", shots, fx, el("p", { class: "muted" }, "Todo el control de la cámara está en la pestaña «Cámara»."));
+    // Día y noche del escenario (auto = cambia solo al empezar las rondas: día, día, noche).
+    const dayRow = el("div", { class: "row daymode" }, el("strong", {}, "🌗 Escenario:"),
+      ...[["auto", "🔄 Automático"], ["day", "☀️ Día"], ["night", "🌙 Noche"]].map(([m, label]) => {
+        const b = btn(label, "btn--small", () => act(null, () => api("/api/mod/dance/action", { action: "dayMode", mode: m })));
+        b.dataset.day = m;
+        dayButtons.push(b);
+        return b;
+      }));
+    if (compact) return box("🎥 Cámara rápida", shots, fx, dayRow, el("p", { class: "muted" }, "Todo el control de la cámara está en la pestaña «Cámara»."));
     const reactive = check({});
     reactive.addEventListener("change", () => sendCamera({ reactive: reactive.checked }, true));
     camInputs.reactive = reactive;
@@ -366,7 +376,7 @@
     return [
       el("div", { class: "col" },
         box("🎬 Planos", el("p", { class: "muted" }, "Toca un plano y la cámara del juego va ahí (modo manual). «Director suave» casi siempre usa planos abiertos (general, acercamiento, órbita, barrido) y enfoca de vez en cuando: al bailarín que sube, a cada uno de dos empatados, al DJ a mitad de la ronda o cuando cambia. «Director dinámico» cambia de plano seguido. Teclas: 1–9 y 0 planos, C suave, A dinámico, S sacudida, Z zoom, X giro."), shots),
-        box("✨ Efectos al momento", fx,
+        box("✨ Efectos al momento", fx, dayRow,
           el("label", { class: "check" }, reactive, " Reacciones automáticas: plano del DJ cuando cambia, del nuevo líder, del ganador y al empezar la ronda"))),
       el("div", { class: "col" },
         box("🕹️ Cámara libre (plano «Libre»)",
