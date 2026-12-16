@@ -27,6 +27,8 @@ export const DEFAULTS = Object.freeze({
   frontGift: { name: "Hand Heart", id: "" },    // pasa al inicio de la fila (100 monedas)
   pointsMode: "coins",                          // coins = monedas × cantidad · count = cantidad
   prizeRolls: 5,                                // tiradas de huevo para el ganador (Sky Eggs)
+  streakSpinFrom: 6,                            // desde esta victoria seguida, +1 tirada de Spin Rewards por victoria (0 = nunca)
+  showPrize: true,                              // el anuncio del ganador dice que su premio lo espera en el juego
   djDefault: "Electro2306",
   dances: {
     dance: "507771019",   // todos bailan (empate, espera)
@@ -44,7 +46,10 @@ export const DEFAULTS = Object.freeze({
   // del anterior si hay más de uno). El trend suena SOLO mientras alguien va ganando (lo baila el líder,
   // sin reiniciarse cuando cambia el líder); en empate suenan tieMusic y el baile de empate. Sin trends: music/tieMusic.
   trends: [],
-  promptSeconds: 60,      // sin nadie nuevo en la fila este tiempo → aviso "escribe tu usuario" (0 = nunca)
+  // Recordatorio "cómo entrar a bailar" si nadie nuevo entra en este tiempo (0 = nunca; mínimo 120 s). Sin
+  // sonido y espaciado: TikTok sanciona pedir interacción de forma mecánica y repetida. Lo principal es el
+  // letrero fijo "Cómo jugar" de la barra.
+  promptSeconds: 300,
   volume: 0.8,
   sfxVolume: 0.7,         // efectos de sonido de las pantallas (regalos, anuncios…)
   syncOffsetMs: 0,       // ajuste fino de la música respecto al juego (+ = música más tarde)
@@ -136,13 +141,15 @@ export function cleanSettings(input, base = DEFAULTS) {
     frontGift: cleanGift(s.frontGift ?? base.frontGift, base.frontGift),
     pointsMode: (s.pointsMode ?? base.pointsMode) === "count" ? "count" : "coins",
     prizeRolls: clampInt(s.prizeRolls ?? base.prizeRolls, 0, 10, DEFAULTS.prizeRolls),
+    streakSpinFrom: clampInt(s.streakSpinFrom ?? base.streakSpinFrom ?? DEFAULTS.streakSpinFrom, 0, 100, DEFAULTS.streakSpinFrom),
+    showPrize: (s.showPrize ?? base.showPrize ?? DEFAULTS.showPrize) !== false,
     djDefault: (USERNAME_RE.exec(cleanText(s.djDefault ?? base.djDefault, 21)) || [])[1] || DEFAULTS.djDefault,
     dances: {},
     music: cleanTrack(s.music, base.music),
     tieMusic: cleanTrack(s.tieMusic, base.tieMusic || DEFAULTS.tieMusic),
     trends: (Array.isArray(s.trends) ? s.trends : base.trends || []).slice(0, MAX_TRENDS).map(cleanTrend)
       .filter((t, i, all) => all.findIndex((x) => x.id === t.id) === i),
-    promptSeconds: clampInt(s.promptSeconds ?? base.promptSeconds ?? DEFAULTS.promptSeconds, 0, 3600, DEFAULTS.promptSeconds),
+    promptSeconds: (() => { const v = clampInt(s.promptSeconds ?? base.promptSeconds ?? DEFAULTS.promptSeconds, 0, 3600, DEFAULTS.promptSeconds); return v > 0 ? Math.max(120, v) : 0; })(),
     volume: Math.min(1, Math.max(0, Number(s.volume ?? base.volume) || 0)),
     sfxVolume: Math.min(1, Math.max(0, Number(s.sfxVolume ?? base.sfxVolume ?? DEFAULTS.sfxVolume) || 0)),
     syncOffsetMs: clampInt(s.syncOffsetMs ?? base.syncOffsetMs, -2000, 2000, 0),
@@ -420,6 +427,7 @@ export class DanceShow {
         };
       })(),
       champion: st.champion,
+      showPrize: s.showPrize,
       camera: st.camera,
       camCue: st.camCue,
       dances: s.dances,
@@ -824,6 +832,8 @@ export class DanceShow {
       }
       // Donación falsa del dueño a un bailarín (por puesto): usa el regalo de ese bailarín.
       case "fakeGift": {
+        // En un live real no: saldría en pantalla como un regalo que nadie mandó (interacción falsa para TikTok).
+        if (this.tiktok.state === "live") return { ok: false, error: "live_on" };
         const slot = clampInt(args.slot, 0, 2, 0);
         if (st.phase !== "round") return { ok: false, error: "no_round" };
         const g = this.settings.slotGifts[slot];
@@ -887,8 +897,11 @@ export class DanceShow {
     const tied = winnerSlot == null ? top : [];
     const winner = winnerSlot == null ? null : st.dancers[winnerSlot];
     let rewardId = null;
-    if (winner && this.settings.prizeRolls > 0) {
-      try { rewardId = this.onPrize({ rid: winner.rid, name: winner.name, rolls: this.settings.prizeRolls, roundId: st.round.id }); } catch (e) { this.log.error("[dance] premio", e); }
+    // Racha de esta victoria (el campeón que defiende suma 1). Desde streakSpinFrom: +1 tirada de Spin Rewards.
+    const streak = winner ? (st.champion?.rid === winner.rid ? st.champion.wins + 1 : 1) : 0;
+    const spins = winner && this.settings.streakSpinFrom > 0 && streak >= this.settings.streakSpinFrom ? 1 : 0;
+    if (winner && (this.settings.prizeRolls > 0 || spins)) {
+      try { rewardId = this.onPrize({ rid: winner.rid, name: winner.name, rolls: this.settings.prizeRolls, spins, streak, roundId: st.round.id }); } catch (e) { this.log.error("[dance] premio", e); }
     }
     const total = present.reduce((a, i) => a + (st.dancers[i].score || 0), 0);
     this.db.prepare("INSERT OR IGNORE INTO dance_rounds (id, n, ended_at, winner_id, winner_name, scores, reward_id, started_at, trend, total_points, tied, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -972,11 +985,12 @@ export class DanceShow {
 
   // Premio al ganador: queda pendiente en la API y el juego lo entrega cuando entre a Sky Eggs
   // (aunque nunca haya jugado). kind 'dance', pack 'win<N>' = N tiradas de huevo con RngReveal.
-  grantPrize({ rid, rolls, roundId }) {
+  // pack "win<N>" o "win<N>s<S>t<T>": N tiradas de huevo, S tiradas de Spin Rewards (racha T).
+  grantPrize({ rid, rolls, spins = 0, streak = 0, roundId }) {
     const id = newId();
     const day = new Date(this.now()).toISOString().slice(0, 10);
     this.db.prepare("INSERT INTO rewards (id, user_id, tier, source, day, created_at, kind, pack, period) VALUES (?, ?, 'dance', 'admin', ?, ?, 'dance', ?, ?)")
-      .run(id, rid, day, this.now(), `win${rolls}`, String(roundId || "").slice(0, 24) || null);
+      .run(id, rid, day, this.now(), spins > 0 ? `win${rolls}s${spins}t${streak}` : `win${rolls}`, String(roundId || "").slice(0, 24) || null);
     return id;
   }
 
