@@ -228,3 +228,6 @@ body { font-family: var(--body); font-weight: 800; color: #fff; -webkit-font-smo
 .vsel { font: inherit; padding: 10px; border-radius: 12px; }
 .vbtn { position: static; }
 .vstatus { font-weight: 700; }
+/* Ronda sin empezar: se oculta la barra de puntos (solo queda el letrero) */
+.top > * { transition: opacity .4s, transform .4s; }
+.top.is-idle .top__names, .top.is-idle .top__bar, .top.is-idle .top__under, .top.is-idle .top__foot { opacity: 0; transform: translateY(-12px); pointer-events: none; }

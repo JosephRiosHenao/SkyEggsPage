@@ -54,8 +54,15 @@ export const DEFAULTS = Object.freeze({
   // sonido y espaciado: TikTok sanciona pedir interacción de forma mecánica y repetida. Lo principal es el
   // letrero fijo "Cómo jugar" de la barra.
   promptSeconds: 300,
+  // Pista incompleta: si hay 1 o 2 bailarines esperando y nadie más escribe en `seconds`, se completa con
+  // jugadores que ya bailaron antes (al azar; los de `favorites` primero). Ceden su puesto en cuanto alguien
+  // de la fila puede entrar y no reciben premio (no están en el live).
+  autoFill: { enabled: true, seconds: 30, favorites: [] },
+  // Empate largo (nadie ha donado o van iguales): cada `every` segundos UN bailarín (por turnos) se tira el
+  // paso del trend durante `seconds` y vuelve con los demás; el narrador lo comenta. No cambia los puntos.
+  spotlight: { enabled: true, every: 25, seconds: 8 },
   // Narrador (voz de Edge-TTS en la pantalla de audio): anuncia a los que entran, agradece regalos, etc.
-  narrator: { enabled: true, volume: 1, join: true, gifts: true, prompt: true, dj: true, winner: true, round: true, welcome: true, welcomeSeconds: 60 },
+  narrator: { enabled: true, volume: 1, join: true, gifts: true, prompt: true, dj: true, winner: true, round: true, welcome: true, spot: true, welcomeSeconds: 60 },
   volume: 0.8,
   sfxVolume: 0.7,         // efectos de sonido de las pantallas (regalos, anuncios…)
   syncOffsetMs: 0,       // ajuste fino de la música respecto al juego (+ = música más tarde)
@@ -158,7 +165,7 @@ export function cleanSettings(input, base = DEFAULTS) {
     narrator: (() => {
       const n = { ...DEFAULTS.narrator, ...(base.narrator || {}), ...(s.narrator || {}) };
       const out = { volume: Math.min(1.5, Math.max(0, Number(n.volume) || 0)) };
-      for (const k of ["enabled", "join", "gifts", "prompt", "dj", "winner", "round", "welcome"]) out[k] = n[k] !== false;
+      for (const k of ["enabled", "join", "gifts", "prompt", "dj", "winner", "round", "welcome", "spot"]) out[k] = n[k] !== false;
       out.welcomeSeconds = clampInt(n.welcomeSeconds, 20, 600, 60);
       return out;
     })(),
@@ -176,6 +183,16 @@ export function cleanSettings(input, base = DEFAULTS) {
     tieMusic: cleanTrack(s.tieMusic, base.tieMusic || DEFAULTS.tieMusic),
     trends: (Array.isArray(s.trends) ? s.trends : base.trends || []).slice(0, MAX_TRENDS).map(cleanTrend)
       .filter((t, i, all) => all.findIndex((x) => x.id === t.id) === i),
+    autoFill: (() => {
+      const a = { ...DEFAULTS.autoFill, ...(base.autoFill || {}), ...(s.autoFill || {}) };
+      const fav = (Array.isArray(a.favorites) ? a.favorites : String(a.favorites || "").split(/[\s,;]+/))
+        .map((n) => (USERNAME_RE.exec(cleanText(String(n), 21)) || [])[1]).filter(Boolean);
+      return { enabled: a.enabled !== false, seconds: clampInt(a.seconds, 10, 600, 30), favorites: [...new Set(fav)].slice(0, 100) };
+    })(),
+    spotlight: (() => {
+      const a = { ...DEFAULTS.spotlight, ...(base.spotlight || {}), ...(s.spotlight || {}) };
+      return { enabled: a.enabled !== false, every: clampInt(a.every, 10, 300, 25), seconds: clampInt(a.seconds, 3, 30, 8) };
+    })(),
     promptSeconds: (() => { const v = clampInt(s.promptSeconds ?? base.promptSeconds ?? DEFAULTS.promptSeconds, 0, 3600, DEFAULTS.promptSeconds); return v > 0 ? Math.max(120, v) : 0; })(),
     volume: Math.min(1, Math.max(0, Number(s.volume ?? base.volume) || 0)),
     sfxVolume: Math.min(1, Math.max(0, Number(s.sfxVolume ?? base.sfxVolume ?? DEFAULTS.sfxVolume) || 0)),
@@ -404,10 +421,12 @@ export class DanceShow {
     const scores = dancers.map((d) => d?.score || 0);
     const max = Math.max(...scores);
     const leaders = scores.filter((s) => s === max).length;
-    if (max <= 0) return dancers.map((d) => (d ? "dance" : null));
+    // Momento del trend en el empate: ese bailarín se tira el paso; los demás siguen igual.
+    const spot = this.state.spot && this.now() < this.state.spot.until ? this.state.spot.slot : -1;
+    if (max <= 0) return dancers.map((d, i) => (d ? (i === spot ? "spot" : "dance") : null));
     // 1 adelante → lead/back. 2 empatados arriba → ellos bailan el empate y el tercero, triste. 3 iguales → todos empate.
     if (leaders === 1) return dancers.map((d) => (d ? (d.score === max ? "lead" : "back") : null));
-    return dancers.map((d) => (d ? (d.score === max ? "dance" : "back") : null));
+    return dancers.map((d, i) => (d ? (d.score === max ? (i === spot ? "spot" : "dance") : "back") : null));
   }
 
   // Los 3 que más le han donado a este bailarín (se conservan mientras siga en el escenario).
@@ -423,6 +442,7 @@ export class DanceShow {
       tt: e.tt ? { id: e.tt.id, nick: e.tt.nick, avatar: e.tt.avatar || null } : null,
       score: e.score || 0, state: e.state || "ready", top: this.topDonorsOf(e),
       champion: this.state.champion?.rid === e.rid ? this.state.champion.wins : 0,
+      ...(e.auto ? { auto: true } : {}),
     };
   }
   giftView(rule) { return this.gifts ? this.gifts.describe(rule) : { name: rule.name, id: rule.id, diamonds: null, icon: null }; }
@@ -573,6 +593,17 @@ export class DanceShow {
     const onStage = mine && this.state.dancers.includes(mine);
     if (onStage) return { ok: false, reason: "already_in" };
     if (mine && mine.name.toLowerCase() === name.toLowerCase()) return { ok: false, reason: "already_in" };
+    // Su cuenta está bailando de relleno: pasa a ser suya (sin moverse del puesto).
+    const filler = this.state.dancers.find((d) => d?.auto && d.name.toLowerCase() === name.toLowerCase());
+    if (filler && !mine) {
+      delete filler.auto;
+      filler.tt = tt;
+      this.state.links[tt.id] = { rid: filler.rid, name: filler.name, avatar: filler.avatar || null };
+      this.lastJoinAt = this.now();
+      this.recomputeDj();
+      this.changed({ type: "claim", entry: this.publicEntry(filler, this.state.dancers.indexOf(filler)) });
+      return { ok: true, where: "dancer" };
+    }
     // Otra persona ya usa esa cuenta de Roblox: se ignora.
     if (this.everyone().some((e) => e !== mine && e.name.toLowerCase() === name.toLowerCase())) return { ok: false, reason: "taken" };
     const key = name.toLowerCase();
@@ -616,6 +647,10 @@ export class DanceShow {
   fillSlots() {
     if (this.state.phase === "round" || this.state.phase === "result" || (this.state.phase === "paused" && this.state.paused?.from !== "waiting")) return false;
     let moved = false;
+    // Los de relleno ceden su puesto a la gente de la fila.
+    for (let i = 0; i < SLOTS && this.state.queue.length > this.state.dancers.filter((d) => !d).length; i++) {
+      if (this.state.dancers[i]?.auto) { this.state.dancers[i] = null; moved = true; }
+    }
     for (let i = 0; i < SLOTS; i++) {
       if (this.state.dancers[i] || !this.state.queue.length) continue;
       const e = this.state.queue.shift();
@@ -933,6 +968,9 @@ export class DanceShow {
     for (const d of st.dancers) { d.score = 0; d.scoreAt = 0; }
     st.result = null;
     st.phase = "round";
+    st.spot = null;
+    this.tieSince = now;
+    this.spotTurn = 0;
     st.trend = this.pickTrend();   // trend al azar de esta ronda (null si no hay); suena cuando alguien va ganando
     this.cue("round", { ms: 3000, auto: true });
     this.changed({ type: "round_start", n: st.round.n, trend: this.currentTrend()?.title || null });
@@ -954,7 +992,7 @@ export class DanceShow {
     // Racha de esta victoria (el campeón que defiende suma 1). Desde streakSpinFrom: +1 tirada de Spin Rewards.
     const streak = winner ? (st.champion?.rid === winner.rid ? st.champion.wins + 1 : 1) : 0;
     const spins = winner && this.settings.streakSpinFrom > 0 && streak >= this.settings.streakSpinFrom ? 1 : 0;
-    if (winner && (this.settings.prizeRolls > 0 || spins)) {
+    if (winner && !winner.auto && (this.settings.prizeRolls > 0 || spins)) {
       try { rewardId = this.onPrize({ rid: winner.rid, name: winner.name, rolls: this.settings.prizeRolls, spins, streak, roundId: st.round.id }); } catch (e) { this.log.error("[dance] premio", e); }
     }
     const total = present.reduce((a, i) => a + (st.dancers[i].score || 0), 0);
@@ -982,6 +1020,7 @@ export class DanceShow {
       this.playerStat(d, { rounds: 1, wins: won ? 1 : 0, ties: max > 0 && tied.includes(i) && tied.length > 1 ? 1 : 0, losses: !won && !tied.includes(i) ? 1 : 0, points: d.score || 0, streak: won ? st.champion.wins : 0 });
     }
     if (winner) this.cue("winner", { slot: winnerSlot, ms: 6000, auto: true });
+    st.spot = null;
     st.result = { winnerSlot, tied, winner: winner ? this.publicEntry(winner, winnerSlot) : null, prize: winner ? this.settings.prizeRolls : 0, endsAt: now + this.settings.resultSeconds * 1000, dethroned };
     st.phase = "result";
     this.changed({ type: "winner", slot: winnerSlot, entry: st.result.winner, prize: st.result.prize, n: st.round.n, wins: st.champion?.wins || 0, dethroned,
@@ -1032,6 +1071,8 @@ export class DanceShow {
       if (!this.gameAlive() && now - (d.loadingSince || 0) > 3000) this.gameLoaded({ rid: d.rid, ok: true });
       else if (this.gameAlive() && now - (d.loadingSince || 0) > LOAD_TIMEOUT_MS) this.gameLoaded({ rid: d.rid, ok: false, reason: "timeout" });
     }
+    this.autoFillTick(now);
+    this.spotlightTick(now);
     // Hace rato que nadie nuevo escribe su usuario: las pantallas lo piden (cada promptSeconds).
     const every = this.settings.promptSeconds * 1000;
     if (st.running && every > 0 && now - this.lastJoinAt >= every && now - this.lastPromptAt >= every) {
@@ -1040,6 +1081,70 @@ export class DanceShow {
     }
     if (!this.gameAlive() && this.gameSeenAt && !this.wasDead) { this.wasDead = true; this.changed({ type: "game", alive: false }); }
     if (this.gameAlive()) this.wasDead = false;
+  }
+
+  // ---------- relleno de la pista ----------
+  // 1 o 2 bailarines esperando, nadie en la fila y nadie nuevo en autoFill.seconds → entra uno de antes.
+  autoFillTick(now) {
+    const st = this.state;
+    const a = this.settings.autoFill;
+    const present = st.dancers.filter(Boolean).length;
+    const waiting = a.enabled && st.running && st.phase === "waiting" && !st.queue.length && present > 0 && present < SLOTS;
+    if (!waiting) { this.fillSince = 0; return; }
+    if (!this.fillSince) this.fillSince = now;
+    if (now - this.fillSince < a.seconds * 1000 || now - this.lastJoinAt < a.seconds * 1000 || this.filling) return;
+    this.fillSince = now;   // un intento por periodo
+    this.filling = true;
+    this.autoFillOne().catch((e) => this.log.warn("[dance] relleno", e.message)).finally(() => { this.filling = false; });
+  }
+  // Alguien que ya bailó y no está: primero los favoritos (75 %), si no al azar entre los 200 más recientes.
+  pickFiller(tried = new Set()) {
+    const used = new Set([...tried, ...this.everyone().map((e) => e.name.toLowerCase())]);
+    const fav = this.settings.autoFill.favorites.filter((n) => !used.has(n.toLowerCase()));
+    if (fav.length && Math.random() < 0.75) return fav[Math.floor(Math.random() * fav.length)];
+    let rows = [];
+    try { rows = this.db.prepare("SELECT name FROM dance_player_stats WHERE name IS NOT NULL ORDER BY last_at DESC LIMIT 200").all(); } catch {}
+    const pool = rows.map((r) => r.name).filter((n) => !used.has(n.toLowerCase()));
+    if (!pool.length) return fav[0] || null;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+  // Hasta 3 intentos (un favorito mal escrito o una cuenta borrada no deja la pista sin completar).
+  async autoFillOne() {
+    let user = null;
+    const tried = new Set();
+    for (let i = 0; i < 3 && !user; i++) {
+      const name = this.pickFiller(tried);
+      if (!name) return false;
+      tried.add(name.toLowerCase());
+      user = await this.lookupUser(name).catch(() => null);
+    }
+    const st = this.state;
+    const slot = st.dancers.findIndex((d) => !d);
+    if (!user || slot < 0 || st.phase !== "waiting" || st.queue.length || this.findByRoblox(user.userId)) return false;
+    st.dancers[slot] = { rid: user.userId, name: user.name, display: user.displayName || user.name, avatar: user.avatar || null, tt: { id: `auto:${user.userId}`, nick: "", avatar: null },
+      joinedAt: this.now(), score: 0, scoreAt: 0, auto: true, state: "loading", loadingSince: this.now() };
+    this.changed({ type: "join", entry: this.publicEntry(st.dancers[slot], slot), where: "dancer", auto: true });
+    return true;
+  }
+
+  // ---------- momento del trend en el empate ----------
+  spotlightTick(now) {
+    const st = this.state;
+    const sp = this.settings.spotlight;
+    if (st.spot && now >= st.spot.until) { st.spot = null; this.tieSince = now; this.changed(); }
+    if (st.phase !== "round") return;
+    if (st.musicKey !== "tie") { this.tieSince = now; return; }
+    if (!sp.enabled || st.spot) return;
+    if (now - (this.tieSince || now) < sp.every * 1000 || st.round.endsAt - now < (sp.seconds + 3) * 1000) return;
+    // Por turnos entre los que bailan el empate (los que van atrás, no).
+    const poses = this.poses();
+    const can = [0, 1, 2].filter((i) => st.dancers[i] && poses[i] === "dance");
+    if (!can.length) return;
+    const slot = can[(this.spotTurn || 0) % can.length];
+    this.spotTurn = (this.spotTurn || 0) + 1;
+    st.spot = { slot, until: now + sp.seconds * 1000 };
+    this.cue("leader", { slot, ms: sp.seconds * 1000, auto: true });
+    this.changed({ type: "spot", slot, entry: this.publicEntry(st.dancers[slot], slot), trend: this.currentTrend()?.title || null });
   }
 
   // Premio al ganador: queda pendiente en la API y el juego lo entrega cuando entre a Sky Eggs

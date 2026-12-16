@@ -83,6 +83,7 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
     if (e.type === "join" && n.join) narrate(e);
     else if (e.type === "prompt" && n.prompt) narrate(e);
     else if (e.type === "round_start" && n.round) narrate(e);
+    else if (e.type === "spot" && n.spot) narrate(e);
     else if (e.type === "winner" && n.winner) narrate(e, { priority: true });
     else if (e.type === "narrate") narrate(e, { priority: true });
     else if (e.type === "gift" && n.gifts && e.tt?.id) {

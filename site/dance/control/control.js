@@ -248,7 +248,13 @@
       field("Al terminar la ronda sin nadie en la fila", ui.vacate = el("select", { class: "input" },
         el("option", { value: "keep" }, "Se quedan los 3 bailando (como antes)"),
         el("option", { value: "mannequin" }, "Se queda el ganador; los otros 2 salen y queda un maniquí «¡Escribe tu usuario!»")),
-        "Con maniquí, la ronda siguiente empieza cuando alguien escriba su usuario y ocupe el puesto. Todos siguen bailando mientras tanto."));
+        "Con maniquí, la ronda siguiente empieza cuando alguien escriba su usuario y ocupe el puesto. Todos siguen bailando mientras tanto."),
+      el("label", { class: "check" }, ui.afOn = check({ checked: st.autoFill?.enabled !== false }), " Completar la pista con bailarines de antes si nadie más escribe"),
+      field("…después de (s) esperando", ui.afSec = input({ type: "number", min: "10", max: "600", value: String(st.autoFill?.seconds ?? 30) }), "Si hay 1 o 2 esperando, entra al azar alguien que ya bailó. Cede su puesto en cuanto alguien escribe y no recibe premio."),
+      field("Bailarines con prioridad (usuarios de Roblox)", ui.afFav = el("textarea", { class: "input", rows: "2", placeholder: "usuario1, usuario2…" }, (st.autoFill?.favorites || []).join(", ")), "Se eligen primero (3 de cada 4 veces). Pon aquí los avatares más llamativos."),
+      el("label", { class: "check" }, ui.spOn = check({ checked: st.spotlight?.enabled !== false }), " En empates largos, un bailarín a la vez se tira el paso del trend"),
+      el("div", { class: "row" }, field("Cada (s) de empate", ui.spEvery = input({ type: "number", min: "10", max: "300", value: String(st.spotlight?.every ?? 25) })),
+        field("Dura (s)", ui.spSec = input({ type: "number", min: "3", max: "30", value: String(st.spotlight?.seconds ?? 8) }))));
     ui.vacate.value = st.vacateMode || "keep";
     // Narrador (voz Edge-TTS, Gonzalo): suena en la pantalla de audio y baja un poco la música mientras habla.
     const nCheck = (key, label) => { const c = check({ checked: (st.narrator || {})[key] !== false }); ui[`n${key[0].toUpperCase()}${key.slice(1)}`] = c; return el("label", { class: "check" }, c, ` ${label}`); };
@@ -261,6 +267,7 @@
       nCheck("join", "Anuncia a quien entra a la pista o a la fila"), nCheck("gifts", "Agradece los regalos (por persona, sin pedir más)"),
       nCheck("dj", "Anuncia al DJ nuevo"), nCheck("round", "Anuncia cada ronda"), nCheck("winner", "Anuncia al ganador"),
       nCheck("prompt", "Dice cómo jugar cuando toca el recordatorio"),
+      nCheck("spot", "Comenta el paso del trend en los empates largos"),
       nCheck("welcome", "Saluda a quien entra al live (una vez por persona; nombres con groserías no se dicen)"),
       field("Como mucho un saludo cada (s)", ui.nWelcomeSec = input({ type: "number", min: "20", max: "600", value: String(st.narrator?.welcomeSeconds ?? 60) }), "Junta hasta 2 nombres por saludo. Aunque alguien entre y salga, se le saluda una sola vez (cada 6 h)."),
       el("div", { class: "row" }, ui.nTest, btn("🔊 Probar voz", "btn--small", (b) => act(b, async () => {
@@ -486,7 +493,9 @@
       dances: Object.fromEntries(Object.entries(ui.dances).map(([k, i]) => [k, i.value.trim()])),
       ...Object.fromEntries(Object.entries(ui.tracks).map(([k, tr]) => [k, { url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000), gain: Number(tr.gain.value) || 1, beats: tr.beats, choreo: tr.choreo.value() }])),
       vacateMode: ui.vacate.value,
-      narrator: { enabled: ui.nOn.checked, volume: Number(ui.nVol.value), join: ui.nJoin.checked, gifts: ui.nGifts.checked, prompt: ui.nPrompt.checked, dj: ui.nDj.checked, winner: ui.nWinner.checked, round: ui.nRound.checked, welcome: ui.nWelcome.checked, welcomeSeconds: Number(ui.nWelcomeSec.value) },
+      autoFill: { enabled: ui.afOn.checked, seconds: Number(ui.afSec.value), favorites: ui.afFav.value },
+      spotlight: { enabled: ui.spOn.checked, every: Number(ui.spEvery.value), seconds: Number(ui.spSec.value) },
+      narrator: { enabled: ui.nOn.checked, volume: Number(ui.nVol.value), join: ui.nJoin.checked, gifts: ui.nGifts.checked, prompt: ui.nPrompt.checked, dj: ui.nDj.checked, winner: ui.nWinner.checked, round: ui.nRound.checked, welcome: ui.nWelcome.checked, spot: ui.nSpot.checked, welcomeSeconds: Number(ui.nWelcomeSec.value) },
       trends: ui.trends.map((c) => c.value()),
       promptSeconds: Number(ui.promptSec.value), streakSpinFrom: Number(ui.streakSpin.value), showPrize: ui.showPrize.checked,
       fadeSeconds: Number(ui.fade.value), breakSeconds: Number(ui.breakSec.value),

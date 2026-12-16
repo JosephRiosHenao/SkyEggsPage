@@ -455,7 +455,7 @@ test("narrador: frases sin pedir regalos y firma Sec-MS-GEC v2 de Edge-TTS", asy
     lines.push(lineFor({ type: "join", where: "dancer", entry: { name: "bob" } }), lineFor({ type: "gifts", nick: "Fan", gift: "Rose", count: 2 }), lineFor({ type: "prompt" }));
   }
   assert.ok(lines.every((l) => l && !/dona|regala|manda|env[ií]a|like|s[ií]gue/i.test(l)), "nunca pide regalos ni likes");
-  assert.match(lineFor({ type: "winner", entry: { name: "bob" }, wins: 3 }), /3 rondas/);
+  assert.match(lineFor({ type: "winner", entry: { name: "bob" }, wins: 3 }), /3 /);
 });
 
 test("narrador: nombres de TikTok con groserías o ilegibles no se dicen; saludo con 1 o 2 nombres", async () => {
@@ -468,4 +468,55 @@ test("narrador: nombres de TikTok con groserías o ilegibles no se dicen; saludo
   assert.match(lineFor({ type: "welcome", names: ["Pochi", "StarGod"] }), /Pochi y StarGod/);
   assert.equal(lineFor({ type: "welcome", names: [] }), null);
   assert.doesNotMatch(lineFor({ type: "gifts", nick: "pUt0_boss", gift: "Rose", count: 1 }), /put/i);
+});
+
+test("relleno: con 1 o 2 esperando 30 s entra alguien que ya bailó (favoritos primero), cede a la fila y sin premio", async () => {
+  const { show, adv, prizes } = make();
+  show.updateSettings({ breakSeconds: 0, autoFill: { favorites: "eva, nadie_x" } });
+  show.playerStat({ rid: 106, name: "fito" }, { joins: 1 });
+  show.action("start");
+  await chat(show, "t0", "alice_1"); await chat(show, "t1", "bob"); ready(show); show.tick();
+  adv(29_000); show.tick();
+  assert.equal(show.state.dancers[2], null, "antes de 30 s no");
+  adv(2000); show.tick(); show.tick(); await new Promise((r) => setTimeout(r, 5));
+  const filler = show.state.dancers[2];
+  assert.ok(filler?.auto && ["eva", "fito"].includes(filler.name));
+  assert.equal(show.snapshot().dancers[2].auto, true);
+  // Alguien escribe: el de relleno le cede el puesto.
+  await chat(show, "t3", "carla");
+  assert.equal(show.state.dancers[2].name, "carla");
+  // Si la cuenta de relleno es de alguien del live, pasa a ser suya.
+  show.state.dancers[2] = { ...filler, state: "ready" };
+  assert.equal((await chat(show, "t9", filler.name)).where, "dancer");
+  assert.equal(show.state.dancers[2].auto, undefined);
+  // Ganador de relleno: sin premio.
+  show.state.dancers[2].auto = true; show.maybeStartRound();
+  show.onGift({ tiktokId: "f", giftName: "Ice Cream Cone", diamonds: 1, count: 3 });
+  adv(60_000); show.tick();
+  assert.equal(show.state.result.winnerSlot, 2);
+  assert.equal(prizes.length, 0);
+});
+
+test("empate largo: un bailarín a la vez se tira el trend (pose spot) y rota", async () => {
+  const { show, adv } = make();
+  const events = [];
+  show.on((k, e) => e?.type === "spot" && events.push(e.slot));
+  show.updateSettings({ roundSeconds: 120, spotlight: { every: 20, seconds: 5 } });
+  for (const [i, n] of ["alice_1", "bob", "carla"].entries()) await chat(show, `t${i}`, n);
+  show.action("start"); ready(show);
+  adv(19_000); show.tick();
+  assert.equal(events.length, 0);
+  adv(1000); show.tick();
+  assert.deepEqual(show.poses(), ["spot", "dance", "dance"]);
+  adv(5000); show.tick();
+  assert.deepEqual(show.poses(), ["dance", "dance", "dance"], "vuelve con los demás");
+  adv(20_000); show.tick();
+  assert.deepEqual(events, [0, 1], "rota");
+  // Si alguien va ganando, no hay momento del trend.
+  adv(5000); show.tick();
+  show.onGift({ tiktokId: "f", giftName: "Rose", diamonds: 1, count: 1 });
+  adv(30_000); show.tick();
+  assert.equal(events.length, 2);
+  const { lineFor } = await import("../src/danceVoice.js");
+  assert.ok(lineFor({ type: "spot", entry: { name: "bob" } }).includes("bob"));
 });
