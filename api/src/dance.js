@@ -995,7 +995,11 @@ export class DanceShow {
     // Modo maniquí: los que perdieron salen aunque no haya fila (su puesto queda con el maniquí).
     const losersOut = this.settings.vacateMode === "mannequin" || !this.settings.keepLosersIfNoQueue ? losers : losers.slice(0, Math.min(losers.length, queueLeft));
     queueLeft = Math.max(0, queueLeft - losersOut.length);
-    const leaving = [...losersOut, ...tiedOut.slice(0, queueLeft)];
+    // Modo maniquí y nadie donó (sin ganador ni puntos): salen los 3 y quedan 3 maniquíes.
+    const nobodyScored = [0, 1, 2].every((i) => !st.dancers[i] || !(st.dancers[i].score > 0));
+    const leaving = this.settings.vacateMode === "mannequin" && ws == null && nobodyScored
+      ? [0, 1, 2].filter((i) => st.dancers[i])
+      : [...losersOut, ...tiedOut.slice(0, queueLeft)];
     const gone = [];
     for (const i of leaving) { gone.push(this.publicEntry(st.dancers[i], i)); st.dancers[i] = null; }
     for (const d of st.dancers) if (d) { d.score = 0; d.scoreAt = 0; }
