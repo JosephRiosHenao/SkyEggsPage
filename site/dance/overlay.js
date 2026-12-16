@@ -3,7 +3,7 @@
 //       · feed (regalos y entradas) · audio (música + efectos de sonido) · all (todo junto, para probar)
 // ?k=<clave del overlay> (la da el control) · &sfx=1 efectos en cualquier vista · &sfx=0 sin efectos · &bg=1 fondo de prueba
 (() => {
-  const { connect, musicPlayer, el, fmtTime, flip, params, sfxEngine, confetti, countTo, avatar } = window.Dance;
+  const { connect, musicPlayer, voicePlayer, autoReload, el, fmtTime, flip, params, sfxEngine, confetti, countTo, avatar } = window.Dance;
   const view = params.get("view") || "all";
   const stage = document.getElementById("stage");
   document.body.classList.add(`ov--${view}`);
@@ -303,6 +303,18 @@
         toast([avatar(e.tt?.avatar, who, "toast__ava"), el("span", { class: "toast__txt" }, el("b", {}, who), ` envió ${e.count > 1 ? `${e.count}× ` : ""}`), giftImg(e.gift, "toast__ico"), el("span", { class: "toast__txt" }, what)], `toast--gift${e.coins >= 30 ? " toast--big" : ""}`);
         break;
       }
+      // El control pide recargar las pantallas (versión nueva).
+      case "reload":
+        location.reload();
+        break;
+      // Narrador: frase en mp3 (solo la pantalla de audio la reproduce).
+      case "say":
+        voice?.say(e.url, e.volume);
+        break;
+      // Un bailarín ya está en la pista (el juego lo vistió): trueno con el rayo de la entrada.
+      case "ready":
+        play("thunder");
+        break;
       case "join":
         play("join");
         toast([avatar(e.entry.avatar, e.entry.name, "toast__ava"), el("span", { class: "toast__txt" }, e.where === "dancer" ? `💃 ${e.entry.display || e.entry.name} ¡sube al escenario!` : `✅ ${e.entry.display || e.entry.name} entró a la fila (#${e.position})`)], "toast--join");
@@ -389,9 +401,12 @@
 
   // ==================== MÚSICA ====================
   let music = null;
+  let voice = null;
+  autoReload();
   if (view === "audio" || (view === "all" && params.get("audio") !== "0")) {
     music = musicPlayer();
     if (params.get("debug") === "1") window.danceMusic = music;
+    voice = voicePlayer(music);
     const hint = el("button", { class: "unlock", type: "button", onclick: () => { music.unlock(); sfx?.unlock(); } }, "🔊 Toca para activar el sonido");
     stage.append(hint);
     music.onBlocked((b) => { hint.hidden = !b; });

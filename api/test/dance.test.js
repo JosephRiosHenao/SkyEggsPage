@@ -414,3 +414,42 @@ test("métricas: se guardan para siempre (ganadores, donadores, regalos, lives) 
   show.action("stop");
   assert.ok(show.stats().sessions[0].endedAt);
 });
+
+test("modo maniquí: sin fila, el ganador se queda y los otros dos salen; la ronda espera a los 3", async () => {
+  const { show, adv } = make();
+  show.updateSettings({ resultSeconds: 3, breakSeconds: 0, vacateMode: "mannequin" });
+  for (const [i, n] of ["alice_1", "bob", "carla"].entries()) await chat(show, `t${i}`, n);
+  show.action("start"); ready(show);
+  show.onGift({ tiktokId: "f", giftName: "GG", diamonds: 1, count: 2 });   // bob gana
+  adv(60_000); show.tick(); adv(3000); show.tick(); show.tick();
+  assert.deepEqual(show.state.dancers.map((d) => d?.name || null), [null, "bob", null]);
+  assert.equal(show.state.phase, "waiting", "no empieza con puestos vacíos");
+  await chat(show, "t3", "dani"); await chat(show, "t4", "eva"); ready(show); show.tick();
+  assert.equal(show.state.phase, "round");
+  // Modo normal: sin fila se quedan todos.
+  show.updateSettings({ vacateMode: "keep" });
+  show.onGift({ tiktokId: "f", giftName: "GG", diamonds: 1, count: 2 });
+  adv(60_000); show.tick(); adv(3000); show.tick();
+  assert.equal(show.state.dancers.filter(Boolean).length, 3);
+});
+
+test("golpes de la música: se limpian, ordenan y llegan con la canción que suena", async () => {
+  const { show } = make();
+  show.updateSettings({ tieMusic: { url: "/api/dance/music/b.mp3", durationMs: 4000, beats: [[1.234, 2], [0.5, 0.3], ["x", 1], [700, 1]] } });
+  assert.deepEqual(show.settings.tieMusic.beats, [[0.5, 0.3], [1.23, 1]]);
+  for (const [i, n] of ["alice_1", "bob", "carla"].entries()) await chat(show, `t${i}`, n);
+  show.action("start");
+  assert.deepEqual(show.snapshot().music.beats, [[0.5, 0.3], [1.23, 1]]);
+});
+
+test("narrador: frases sin pedir regalos y firma Sec-MS-GEC v2 de Edge-TTS", async () => {
+  const { lineFor, spoken, secMsGec } = await import("../src/danceVoice.js");
+  assert.equal(secMsGec(1791888000), "492D7694A183A45E-56E821F95D4579C5B7C7E33DC7303FF379EC36D510213555BBBB9EB17EF15876");
+  assert.equal(spoken("dani_2010"), "dani 2010");
+  const lines = [];
+  for (let i = 0; i < 30; i++) {
+    lines.push(lineFor({ type: "join", where: "dancer", entry: { name: "bob" } }), lineFor({ type: "gifts", nick: "Fan", gift: "Rose", count: 2 }), lineFor({ type: "prompt" }));
+  }
+  assert.ok(lines.every((l) => l && !/dona|regala|manda|env[ií]a|like|s[ií]gue/i.test(l)), "nunca pide regalos ni likes");
+  assert.match(lineFor({ type: "winner", entry: { name: "bob" }, wins: 3 }), /3 rondas/);
+});

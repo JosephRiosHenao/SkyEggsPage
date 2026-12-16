@@ -76,6 +76,7 @@
         btn("⏩ Saltar anuncio", "", action("skipResult")),
         btn("🔁 Reiniciar música", "", action("restartMusic")),
         btn("📣 Recordar cómo jugar", "", action("prompt", {}, "Recordatorio en el live (sin sonido)")),
+        btn("🔄 Recargar pantallas", "", action("reloadScreens", {}, "Las pantallas del live se recargan (también lo hacen solas con cada versión nueva)")),
       ));
     // Escenario y fila
     ui.stage = el("div", { class: "stage" });
@@ -177,6 +178,8 @@
         dur: input({ value: (t.durationMs / 1000).toFixed(2), type: "number", step: "0.01", min: "1" }),
         gain: input({ value: String(t.gain ?? 1), type: "number", step: "0.05", min: "0.1", max: "3" }),
       };
+      tr.beats = t.beats || [];
+      tr.beatInfo = el("span", { class: "muted" }, beatLabel(tr.beats));
       tr.file.addEventListener("change", () => uploadMusic(tr));
       tr.choreo = choreoEditor(tr, t.choreo || []);
       return tr;
@@ -189,6 +192,7 @@
       el("div", { class: "row" }, el("label", { class: "field" }, el("span", { class: "field__hint" }, "Duración de la vuelta (s)"), tr.dur),
         el("label", { class: "field" }, el("span", { class: "field__hint" }, "Volumen propio (1 = igualado)"), tr.gain),
         el("label", { class: "field" }, el("span", { class: "field__hint" }, "Enlace (se llena solo)"), tr.url)),
+      el("div", { class: "row" }, btn("🥁 Analizar golpes", "btn--small", (b) => analyzeTrack(tr, b)), tr.beatInfo),
       tr.choreo.root)];
     ui.volume = input({ type: "range", min: "0", max: "1", step: "0.05", value: String(st.volume) });
     ui.offset = input({ type: "number", step: "10", value: String(st.syncOffsetMs), min: "-2000", max: "2000" });
@@ -240,7 +244,25 @@
       field("Tirada extra de Spin Rewards desde la victoria seguida nº", ui.streakSpin = input({ type: "number", min: "0", max: "100", value: String(st.streakSpinFrom ?? 6) }), "Desde esa victoria seguida, cada victoria da además 1 tirada de la ruleta (le llega con un correo). 6 = más de 5 seguidas. 0 = nunca."),
       el("label", { class: "check" }, ui.showPrize = check({ checked: st.showPrize !== false }), " El anuncio del ganador dice que su premio lo espera en Huevos del Cielo (nunca se liga a donar)"),
       el("label", { class: "check" }, ui.autoNext, " Empezar la siguiente ronda sola"),
-      el("label", { class: "check" }, ui.keepLosers, " Si la fila está vacía, los perdedores siguen bailando"));
+      el("label", { class: "check" }, ui.keepLosers, " Si la fila está vacía, los perdedores siguen bailando"),
+      field("Al terminar la ronda sin nadie en la fila", ui.vacate = el("select", { class: "input" },
+        el("option", { value: "keep" }, "Se quedan los 3 bailando (como antes)"),
+        el("option", { value: "mannequin" }, "Se queda el ganador; los otros 2 salen y queda un maniquí «¡Escribe tu usuario!»")),
+        "Con maniquí, la ronda siguiente empieza cuando alguien escriba su usuario y ocupe el puesto. Todos siguen bailando mientras tanto."));
+    ui.vacate.value = st.vacateMode || "keep";
+    // Narrador (voz Edge-TTS, Gonzalo): suena en la pantalla de audio y baja un poco la música mientras habla.
+    const nCheck = (key, label) => { const c = check({ checked: (st.narrator || {})[key] !== false }); ui[`n${key[0].toUpperCase()}${key.slice(1)}`] = c; return el("label", { class: "check" }, c, ` ${label}`); };
+    ui.nOn = check({ checked: st.narrator?.enabled !== false });
+    ui.nVol = input({ type: "range", min: "0", max: "1.5", step: "0.05", value: String(st.narrator?.volume ?? 1) });
+    ui.nTest = input({ placeholder: "Frase de prueba (opcional)" });
+    const narrator = box("🎙️ Narrador (voz Gonzalo)",
+      el("label", { class: "check check--big" }, ui.nOn, " Narrador encendido"),
+      field("Volumen de la voz", ui.nVol),
+      nCheck("join", "Anuncia a quien entra a la pista o a la fila"), nCheck("gifts", "Agradece los regalos (por persona, sin pedir más)"),
+      nCheck("dj", "Anuncia al DJ nuevo"), nCheck("round", "Anuncia cada ronda"), nCheck("winner", "Anuncia al ganador"),
+      nCheck("prompt", "Dice cómo jugar cuando toca el recordatorio"),
+      el("div", { class: "row" }, ui.nTest, btn("🔊 Probar voz", "btn--small", (b) => act(b, () => api("/api/mod/dance/action", { action: "say", text: ui.nTest.value.trim() }), "Sonará en la pantalla de audio"))),
+      el("p", { class: "muted" }, "Nunca pide regalos ni likes: anuncia, celebra y agradece (así lo pide TikTok). Cambia los interruptores y toca Guardar."));
 
     const saveBtn = btn("💾 Guardar ajustes", "btn--go btn--big", (b) => act(b, () => saveSettings(), "Ajustes guardados"));
 
@@ -277,7 +299,7 @@
         el("div", { class: "col" }, box("💬 Chat y regalos en vivo", ui.feed), intervene)),
       cam: el("div", { class: "grid2" }, cameraPanel(false)),
       music: el("div", { class: "grid2" }, el("div", { class: "col" }, trends), el("div", { class: "col" }, music, dances)),
-      rules: el("div", { class: "grid2" }, el("div", { class: "col" }, round, tiktok), el("div", { class: "col" }, gifts)),
+      rules: el("div", { class: "grid2" }, el("div", { class: "col" }, round, narrator), el("div", { class: "col" }, gifts, tiktok)),
       stats: el("div", {}, statsPanel()),
       screens: el("div", { class: "grid2" }, el("div", { class: "col" }, links), el("div", { class: "col" }, sim)),
     };
@@ -343,8 +365,9 @@
     // Dos directores: suave (planos abiertos, enfoques medidos) y dinámico (cambia de plano seguido).
     const calmBtn = el("button", { type: "button", class: "shot shot--auto", "data-shot": "calm", title: "Tecla C", onclick: () => sendCamera({ mode: "calm" }, true) }, el("b", {}, "🌿"), "Director suave");
     const autoBtn = el("button", { type: "button", class: "shot shot--auto", "data-shot": "auto", title: "Tecla A", onclick: () => sendCamera({ mode: "auto" }, true) }, el("b", {}, "🤖"), "Director dinámico");
-    camButtons.push(calmBtn, autoBtn);
-    const shots = el("div", { class: "shots" }, calmBtn, autoBtn, ...SHOT_LIST.map(([k, ico, label], n) => {
+    const cineBtn = el("button", { type: "button", class: "shot shot--auto", "data-shot": "cine", title: "Tecla V", onclick: () => sendCamera({ mode: "cine" }, true) }, el("b", {}, "🎬"), "Director cine");
+    camButtons.push(calmBtn, autoBtn, cineBtn);
+    const shots = el("div", { class: "shots" }, calmBtn, cineBtn, autoBtn, ...SHOT_LIST.map(([k, ico, label], n) => {
       const b = el("button", { type: "button", class: "shot", "data-shot": k, title: n < 10 ? `Tecla ${(n + 1) % 10}` : "", onclick: () => sendCamera({ mode: "manual", shot: k }, true) }, el("b", {}, ico), label);
       camButtons.push(b);
       return b;
@@ -375,7 +398,7 @@
     };
     return [
       el("div", { class: "col" },
-        box("🎬 Planos", el("p", { class: "muted" }, "Toca un plano y la cámara del juego va ahí (modo manual). «Director suave» casi siempre usa planos abiertos (general, acercamiento, órbita, barrido) y enfoca de vez en cuando: al bailarín que sube, a cada uno de dos empatados, al DJ a mitad de la ronda o cuando cambia. «Director dinámico» cambia de plano seguido. Teclas: 1–9 y 0 planos, C suave, A dinámico, S sacudida, Z zoom, X giro."), shots),
+        box("🎬 Planos", el("p", { class: "muted" }, "Toca un plano y la cámara del juego va ahí (modo manual). «Director suave» casi siempre usa planos abiertos (general, acercamiento, órbita, barrido) y enfoca de vez en cuando: al bailarín que sube, a cada uno de dos empatados, al DJ a mitad de la ronda o cuando cambia. «Director cine» corta y golpea la cámara al ritmo de la música (usa los golpes analizados de cada canción). «Director dinámico» cambia de plano seguido. Teclas: 1–9 y 0 planos, C suave, A dinámico, S sacudida, Z zoom, X giro."), shots),
         box("✨ Efectos al momento", fx, dayRow,
           el("label", { class: "check" }, reactive, " Reacciones automáticas: plano del DJ cuando cambia, del nuevo líder, del ganador y al empezar la ronda"))),
       el("div", { class: "col" },
@@ -395,6 +418,7 @@
     if (n >= 0) sendCamera({ mode: "manual", shot: SHOT_LIST[n][0] }, true);
     else if (k === "a") sendCamera({ mode: "auto" }, true);
     else if (k === "c") sendCamera({ mode: "calm" }, true);
+    else if (k === "v") sendCamera({ mode: "cine" }, true);
     else if (k === "s") camCue("shake")();
     else if (k === "z") camCue("punch")();
     else if (k === "x") camCue("spin", { ms: 5000 })();
@@ -454,7 +478,9 @@
       slotGifts: ui.slotGifts.map(gift), bumpGift: gift(ui.bump), frontGift: gift(ui.front),
       pointsMode: ui.points.value,
       dances: Object.fromEntries(Object.entries(ui.dances).map(([k, i]) => [k, i.value.trim()])),
-      ...Object.fromEntries(Object.entries(ui.tracks).map(([k, tr]) => [k, { url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000), gain: Number(tr.gain.value) || 1, choreo: tr.choreo.value() }])),
+      ...Object.fromEntries(Object.entries(ui.tracks).map(([k, tr]) => [k, { url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000), gain: Number(tr.gain.value) || 1, beats: tr.beats, choreo: tr.choreo.value() }])),
+      vacateMode: ui.vacate.value,
+      narrator: { enabled: ui.nOn.checked, volume: Number(ui.nVol.value), join: ui.nJoin.checked, gifts: ui.nGifts.checked, prompt: ui.nPrompt.checked, dj: ui.nDj.checked, winner: ui.nWinner.checked, round: ui.nRound.checked },
       trends: ui.trends.map((c) => c.value()),
       promptSeconds: Number(ui.promptSec.value), streakSpinFrom: Number(ui.streakSpin.value), showPrize: ui.showPrize.checked,
       fadeSeconds: Number(ui.fade.value), breakSeconds: Number(ui.breakSec.value),
@@ -588,6 +614,8 @@
       on: check({ checked: t.enabled !== false }),
       gain: input({ type: "number", step: "0.05", min: "0.1", max: "3", value: String(t.gain ?? 1), title: "Volumen propio (1 = igualado)" }),
     };
+    tr.beats = t.beats || [];
+    tr.beatInfo = el("span", { class: "muted" }, beatLabel(tr.beats));
     tr.fields = tr;
     tr.file.addEventListener("change", () => uploadMusic(tr));
     tr.choreo = choreoEditor(tr, t.choreo || []);
@@ -597,6 +625,7 @@
         el("label", { class: "field" }, el("span", { class: "field__hint" }, "Cambiar canción"), tr.file),
         el("label", { class: "field" }, el("span", { class: "field__hint" }, "Desfase del emote (s)"), tr.offset),
         el("label", { class: "field" }, el("span", { class: "field__hint" }, "Velocidad"), tr.speed)),
+      el("div", { class: "row" }, btn("🥁 Analizar golpes", "btn--small", (b) => analyzeTrack(tr, b)), tr.beatInfo),
       el("p", { class: "field__hint" }, "«Desfase» = segundo del emote donde empieza (para cuadrar el primer paso con el primer golpe de la música). Abajo, opcional: cambiar de emote dentro de la canción."),
       tr.choreo.root);
     const card = el("div", { class: "trend", "data-id": tr.id },
@@ -612,10 +641,66 @@
         btn("✕", "btn--small btn--red", () => { if (!confirm("¿Quitar este trend?")) return; card.remove(); ui.trends.splice(ui.trends.indexOf(tr), 1); markDirty(); })),
       more);
     tr.value = () => ({ id: tr.id, enabled: tr.on.checked, url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000),
-      anim: tr.anim.value.replace(/\D/g, ""), offset: Number(tr.offset.value) || 0, speed: Number(tr.speed.value) || 1, gain: Number(tr.gain.value) || 1, choreo: tr.choreo.value() });
+      anim: tr.anim.value.replace(/\D/g, ""), offset: Number(tr.offset.value) || 0, speed: Number(tr.speed.value) || 1, gain: Number(tr.gain.value) || 1, beats: tr.beats, choreo: tr.choreo.value() });
     ui.trends.push(tr);
     ui.trendList.append(card);
     return tr;
+  }
+
+  // ---------- Golpes de la música ----------
+  // Se miden en el navegador: energía de los graves (filtro paso bajo 150 Hz) cada 10 ms, subidas
+  // bruscas («onset») y picos sobre un umbral que se adapta a la canción. Fuerza 0–1 (1 = los golpes más
+  // fuertes, p. ej. el bajo del phonk). El juego los usa para cortes, golpes de cámara y destellos.
+  const beatLabel = (b) => (b?.length ? `🥁 ${b.length} golpes (${b.filter((x) => x[1] >= 0.75).length} fuertes)` : "sin analizar");
+  async function decodeFile(f) {
+    const ctx = new OfflineAudioContext(1, 1, 44100);
+    return ctx.decodeAudioData(await f.arrayBuffer());
+  }
+  function detectBeats(buf) {
+    const sr = 11025;
+    const len = Math.ceil(buf.duration * sr);
+    const off = new OfflineAudioContext(1, len, sr);
+    const src = off.createBufferSource();
+    src.buffer = buf;
+    const lp = off.createBiquadFilter();
+    lp.type = "lowpass"; lp.frequency.value = 150; lp.Q.value = 0.7;
+    src.connect(lp).connect(off.destination);
+    src.start();
+    return off.startRendering().then((r) => {
+      const d = r.getChannelData(0);
+      const hop = Math.round(sr * 0.01);
+      const win = hop * 2;
+      const env = [];
+      const lin = [];
+      for (let i = 0; i + win < d.length; i += hop) { let s = 0; for (let j = i; j < i + win; j++) s += d[j] * d[j]; const rms = Math.sqrt(s / win); lin.push(rms); env.push(Math.log10(1e-9 + rms)); }
+      const flux = env.map((v, i) => Math.max(0, v - (env[i - 1] ?? v)));
+      const beats = [];
+      let last = -1;
+      for (let i = 1; i < flux.length - 1; i++) {
+        // Umbral: media + 1.6 desviaciones de la ventana de ±0.5 s.
+        const a = Math.max(0, i - 50), b = Math.min(flux.length, i + 50);
+        let m = 0; for (let j = a; j < b; j++) m += flux[j]; m /= b - a;
+        let v = 0; for (let j = a; j < b; j++) v += (flux[j] - m) ** 2; v = Math.sqrt(v / (b - a));
+        if (flux[i] > m + 1.6 * v && flux[i] >= flux[i - 1] && flux[i] >= flux[i + 1] && flux[i] > 0.02 && i - last >= 18) { beats.push([i * 0.01, Math.max(...lin.slice(i, i + 6))]); last = i; }
+      }
+      // Fuerza = volumen de los graves en el golpe, relativa a la canción (percentil 90 = 1).
+      const sorted = beats.map((x) => x[1]).sort((x, y) => x - y);
+      const top = sorted[Math.floor(sorted.length * 0.9)] || 1;
+      return beats.map(([t, k]) => [Math.round(t * 100) / 100, Math.round(Math.min(1, k / top) * 100) / 100]).slice(0, 1200);
+    });
+  }
+  async function analyzeTrack(tr, b) {
+    const url = tr.url.value.trim();
+    if (!url) return flash("Primero sube la canción", "warn");
+    if (b) b.disabled = true;
+    try {
+      const buf = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await (await fetch(url)).arrayBuffer());
+      tr.beats = await detectBeats(buf);
+      tr.beatInfo.textContent = beatLabel(tr.beats);
+      await saveSettings();
+      flash(`Golpes guardados: ${tr.beats.length}`);
+    } catch (e) { flash(`No se pudo analizar: ${e.message}`, "bad"); }
+    finally { if (b) b.disabled = false; }
   }
 
   // Sube la canción y mide su duración con el navegador.
@@ -636,7 +721,8 @@
     tr.url.value = out.url;
     tr.title.value = f.name.replace(/\.[a-z0-9]+$/i, "").slice(0, 80);
     if (dur > 0) tr.dur.value = dur.toFixed(2);
-    await act(null, () => saveSettings(), `Canción guardada (${dur > 0 ? `${dur.toFixed(2)} s` : "duración desconocida"})`);
+    try { tr.beats = await detectBeats(await decodeFile(f)); tr.beatInfo.textContent = beatLabel(tr.beats); } catch {}
+    await act(null, () => saveSettings(), `Canción guardada (${dur > 0 ? `${dur.toFixed(2)} s` : "duración desconocida"} · ${tr.beats.length} golpes)`);
   }
 
   // ---------- pintado ----------

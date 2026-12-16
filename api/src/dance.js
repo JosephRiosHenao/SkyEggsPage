@@ -20,6 +20,10 @@ export const DEFAULTS = Object.freeze({
   fadeSeconds: 0.15,      // fundido entre un emote y otro (coreografías)
   autoNext: true,
   keepLosersIfNoQueue: true,
+  // Qué pasa con los que pierden si la fila está vacía: "keep" = siguen bailando (como antes);
+  // "mannequin" = salen igual y su puesto queda con un maniquí ("¡Escribe tu usuario!") hasta que
+  // alguien escriba; el ganador (o los empatados) siguen. La ronda solo empieza con los 3 puestos llenos.
+  vacateMode: "keep",
   queueMax: 100,
   // Un regalo de 1 moneda por bailarín (Dancer1, Dancer2, Dancer3). Se comparan por nombre (sin mayúsculas) o id.
   slotGifts: [{ name: "Rose", id: "" }, { name: "GG", id: "" }, { name: "Ice Cream Cone", id: "" }],
@@ -28,7 +32,7 @@ export const DEFAULTS = Object.freeze({
   pointsMode: "coins",                          // coins = monedas × cantidad · count = cantidad
   prizeRolls: 5,                                // tiradas de huevo para el ganador (Sky Eggs)
   streakSpinFrom: 6,                            // desde esta victoria seguida, +1 tirada de Spin Rewards por victoria (0 = nunca)
-  showPrize: true,                              // el anuncio del ganador dice que su premio lo espera en el juego
+  showPrize: false,                             // el anuncio del ganador dice que su premio lo espera en el juego (apagado: lives sin referencias al juego)
   djDefault: "Electro2306",
   dances: {
     dance: "507771019",   // todos bailan (empate, espera)
@@ -50,6 +54,8 @@ export const DEFAULTS = Object.freeze({
   // sonido y espaciado: TikTok sanciona pedir interacción de forma mecánica y repetida. Lo principal es el
   // letrero fijo "Cómo jugar" de la barra.
   promptSeconds: 300,
+  // Narrador (voz de Edge-TTS en la pantalla de audio): anuncia a los que entran, agradece regalos, etc.
+  narrator: { enabled: true, volume: 1, join: true, gifts: true, prompt: true, dj: true, winner: true, round: true },
   volume: 0.8,
   sfxVolume: 0.7,         // efectos de sonido de las pantallas (regalos, anuncios…)
   syncOffsetMs: 0,       // ajuste fino de la música respecto al juego (+ = música más tarde)
@@ -79,12 +85,25 @@ export function cleanChoreo(list) {
     label: cleanText(g?.label, 30),
   })).filter((g) => g.anim && g.to > g.from).sort((a, b) => a.from - b.from);
 }
+// Golpes de la música (picos de graves): el juego los usa para mover la cámara y los efectos a ritmo.
+const MAX_BEATS = 1200;
+export function cleanBeats(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const b of list.slice(0, MAX_BEATS)) {
+    const t = Number(Array.isArray(b) ? b[0] : b?.t);
+    const k = Number(Array.isArray(b) ? b[1] : b?.s);
+    if (Number.isFinite(t) && t >= 0 && t <= 600) out.push([Math.round(t * 100) / 100, Number.isFinite(k) ? Math.round(Math.min(1, Math.max(0, k)) * 100) / 100 : 0.5]);
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+}
 const cleanTrack = (t, base) => ({
   url: cleanUrl(t?.url ?? base.url),
   title: cleanText(t?.title ?? base.title, 80),
   durationMs: clampInt(t?.durationMs ?? base.durationMs, 1000, 600_000, DEFAULTS.music.durationMs),
   choreo: cleanChoreo(t?.choreo ?? base.choreo ?? []),
   gain: num(t?.gain ?? base.gain ?? 1, 0.1, 3, 1),   // volumen propio (encima de la normalización automática)
+  beats: cleanBeats(t?.beats ?? base.beats ?? []),   // golpes de la canción [[segundo, fuerza 0-1], …] (los mide el control)
 });
 
 // Trend: canción + emote (o coreografía por tramos si quieres cambiar de emote dentro de la canción).
@@ -115,7 +134,7 @@ export const CAMERA_DEFAULTS = Object.freeze({ mode: "calm", shot: "wide", targe
 export function cleanCamera(c, base = CAMERA_DEFAULTS) {
   const v = { ...base, ...(c || {}) };
   return {
-    mode: ["auto", "calm", "manual"].includes(v.mode) ? v.mode : base.mode,
+    mode: ["auto", "calm", "cine", "manual"].includes(v.mode) ? v.mode : base.mode,
     shot: SHOTS.includes(v.shot) ? v.shot : base.shot,
     target: CAM_TARGETS.includes(v.target) ? v.target : base.target,
     yaw: num(v.yaw, -180, 180, 0, 1), pitch: num(v.pitch, -30, 80, 12, 1), dist: num(v.dist, 3, 60, 12, 0.5),
@@ -135,6 +154,13 @@ export function cleanSettings(input, base = DEFAULTS) {
     fadeSeconds: Math.min(1, Math.max(0, Number(s.fadeSeconds ?? base.fadeSeconds ?? DEFAULTS.fadeSeconds) || 0)),
     autoNext: s.autoNext === undefined ? base.autoNext : Boolean(s.autoNext),
     keepLosersIfNoQueue: s.keepLosersIfNoQueue === undefined ? base.keepLosersIfNoQueue : Boolean(s.keepLosersIfNoQueue),
+    vacateMode: (s.vacateMode ?? base.vacateMode) === "mannequin" ? "mannequin" : "keep",
+    narrator: (() => {
+      const n = { ...DEFAULTS.narrator, ...(base.narrator || {}), ...(s.narrator || {}) };
+      const out = { volume: Math.min(1.5, Math.max(0, Number(n.volume) || 0)) };
+      for (const k of ["enabled", "join", "gifts", "prompt", "dj", "winner", "round"]) out[k] = n[k] !== false;
+      return out;
+    })(),
     queueMax: clampInt(s.queueMax ?? base.queueMax, 5, 500, DEFAULTS.queueMax),
     slotGifts: [0, 1, 2].map((i) => cleanGift((s.slotGifts || [])[i] ?? base.slotGifts[i], base.slotGifts[i] || DEFAULTS.slotGifts[i])),
     bumpGift: cleanGift(s.bumpGift ?? base.bumpGift, base.bumpGift),
@@ -423,13 +449,15 @@ export class DanceShow {
         const next = [s.music, s.tieMusic, this.currentTrend()].filter((t) => t?.url).map((t) => t.url);
         return {
           mode, trend: trend ? { id: trend.id, title: trend.title } : null, url: track?.url || "", title: track?.title || "", loopMs: (track || s.music).durationMs, epoch: st.loopEpoch,
-          gain: track?.gain ?? 1, preload: [...new Set(next)],
+          gain: track?.gain ?? 1, preload: [...new Set(next)], beats: track?.beats || [],
           playing: Boolean(track?.url) && st.running && st.phase !== "paused", volume: s.volume, offsetMs: s.syncOffsetMs, sfxVolume: s.sfxVolume,
         };
       })(),
       champion: st.champion,
       showPrize: s.showPrize,
       dayMode: st.dayMode,
+      vacateMode: s.vacateMode,
+      narrator: { enabled: s.narrator.enabled, volume: s.narrator.volume },
       camera: st.camera,
       camCue: st.camCue,
       dances: s.dances,
@@ -800,6 +828,14 @@ export class DanceShow {
         this.changed();
         return { ok: true };
       }
+      // Recarga las pantallas del live (LIVE Studio) para que tomen la versión nueva.
+      case "reloadScreens":
+        this.notify({ type: "reload", at: now });
+        return { ok: true };
+      // Frase de prueba del narrador.
+      case "say":
+        this.notify({ type: "narrate", text: cleanText(args.text, 160) || "Probando, probando. ¡Bienvenidos a la pista de baile!", force: true });
+        return { ok: true };
       // Día y noche del escenario: auto (cambia con las rondas) o fijo en día / noche.
       case "dayMode": {
         const mode = String(args.mode || "");
@@ -956,7 +992,8 @@ export class DanceShow {
     const tiedOut = [...tied].filter((i) => st.dancers[i]).sort((a, b) => (st.dancers[a].joinedAt || 0) - (st.dancers[b].joinedAt || 0));
     let queueLeft = st.queue.length;
     // Perdedores: salen; si no hay a quién meter y está activado "keepLosersIfNoQueue", siguen.
-    const losersOut = this.settings.keepLosersIfNoQueue ? losers.slice(0, Math.min(losers.length, queueLeft)) : losers;
+    // Modo maniquí: los que perdieron salen aunque no haya fila (su puesto queda con el maniquí).
+    const losersOut = this.settings.vacateMode === "mannequin" || !this.settings.keepLosersIfNoQueue ? losers : losers.slice(0, Math.min(losers.length, queueLeft));
     queueLeft = Math.max(0, queueLeft - losersOut.length);
     const leaving = [...losersOut, ...tiedOut.slice(0, queueLeft)];
     const gone = [];

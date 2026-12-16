@@ -7,6 +7,7 @@ import { DanceShow } from "./dance.js";
 import { createTiktokLink } from "./danceTiktok.js";
 import { lookupUsername } from "./roblox.js";
 import { GiftCatalog, imageType } from "./danceGifts.js";
+import { createVoice, lineFor } from "./danceVoice.js";
 
 const AUDIO_TYPES = { "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/ogg": "ogg", "audio/wav": "wav", "audio/x-wav": "wav", "audio/webm": "webm", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "m4a" };
 const MIME = { mp3: "audio/mpeg", ogg: "audio/ogg", wav: "audio/wav", webm: "audio/webm", m4a: "audio/mp4" };
@@ -22,7 +23,47 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
   const clock = setInterval(() => { try { show.tick(); } catch (e) { log.error("[dance] tick", e); } }, 250);
   clock.unref?.();
   const audioDir = join(cfg.mediaDir || "/data/media", "dance");
-  const screens = {};   // pantallas del live abiertas ahora (por vista), para la lista de comprobación del panel
+  const screens = {};
+  const voice = cfg.dance?.voice === false ? null : createVoice({ dir: join(audioDir, "voice"), log });
+
+  // ---------- Narrador ----------
+  // Escucha los eventos del show y manda a la pantalla de audio "say" {url, text}. Los regalos de una
+  // misma persona se juntan 3.5 s en un solo "gracias". Máximo ~4 frases cada 12 s (salvo ganador y pruebas).
+  const recentSays = [];
+  const giftBuf = new Map();
+  let lastDj = show.state.dj?.isDefault ? null : show.state.dj?.name || null;
+  async function narrate(e, { priority = false } = {}) {
+    const n = show.settings.narrator;
+    if (!voice || (!n.enabled && !e.force)) return;
+    const now = Date.now();
+    while (recentSays.length && now - recentSays[0] > 12_000) recentSays.shift();
+    if (!priority && !e.force && recentSays.length >= 4) return;
+    const text = lineFor(e);
+    if (!text) return;
+    recentSays.push(now);
+    const url = await voice.say(text);
+    if (url) show.notify({ type: "say", url, text, volume: n.volume });
+  }
+  show.on((kind, e) => {
+    const n = show.settings.narrator;
+    // DJ nuevo (no el dueño por defecto).
+    const dj = show.state.dj?.isDefault ? null : show.state.dj?.name || null;
+    if (dj && dj !== lastDj && n.dj) narrate({ type: "dj", name: dj });
+    lastDj = dj;
+    if (!e || e.type === "say") return;
+    if (e.type === "join" && n.join) narrate(e);
+    else if (e.type === "prompt" && n.prompt) narrate(e);
+    else if (e.type === "round_start" && n.round) narrate(e);
+    else if (e.type === "winner" && n.winner) narrate(e, { priority: true });
+    else if (e.type === "narrate") narrate(e, { priority: true });
+    else if (e.type === "gift" && n.gifts && e.tt?.id) {
+      const key = e.tt.id;
+      const prev = giftBuf.get(key);
+      if (prev) { prev.count += e.count || 1; return; }
+      giftBuf.set(key, { nick: e.tt.nick || "amigo", gift: e.gift?.giftName || "el regalo", count: e.count || 1 });
+      setTimeout(() => { const g = giftBuf.get(key); giftBuf.delete(key); if (g) narrate({ type: "gifts", ...g }); }, 3500).unref?.();
+    }
+  });   // pantallas del live abiertas ahora (por vista), para la lista de comprobación del panel
 
   // Las pantallas del live no tienen sesión: entran con la clave del overlay (?k=). El panel del dueño también vale.
   function viewer(req, url) {
@@ -185,6 +226,13 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
     if (req.method !== "GET") return false;
     if (url.pathname === "/api/dance/stream") { stream(req, res, url); return true; }
     if (url.pathname.startsWith("/api/dance/music/")) { serveMusic(res, url.pathname.slice(17)); return true; }
+    if (url.pathname.startsWith("/api/dance/voice/")) {
+      const buf = voice?.file(url.pathname.slice(17));
+      if (!buf) throw new HttpError(404, "not_found");
+      res.writeHead(200, { "content-type": "audio/mpeg", "content-length": buf.length, "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" });
+      res.end(buf);
+      return true;
+    }
     if (url.pathname.startsWith("/api/dance/gift/")) return serveGift(res, url.pathname.slice(16)).then(() => true);
     return false;
   }

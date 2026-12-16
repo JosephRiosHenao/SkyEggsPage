@@ -1,0 +1,241 @@
+// Narrador de Dance Zone: voz de Microsoft Edge "Leer en voz alta" (Edge-TTS, voz es-CO-GonzaloNeural).
+// Es el mismo servicio que usa el navegador Edge (no es una API oficial con clave): si Microsoft lo cambia,
+// el narrador se calla y el show sigue igual. Cada frase se guarda como mp3 en MEDIA_DIR/dance/voice
+// (por hash del texto): las repetidas no se vuelven a pedir.
+// Ver docs/sistemas/dance-zone.md del proyecto.
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import WebSocket from "ws";
+
+const TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
+const CHROMIUM = "143.0.3650.75";
+const URL_BASE = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1";
+export const VOICE = "es-CO-GonzaloNeural";
+
+// Firma Sec-MS-GEC v2 (desde oct. 2026 Microsoft solo acepta esta; la v1 da 403). Port de edge-tts
+// (rany2/edge-tts, drm.py): SHA-256 con un prefijo propio de Microsoft ya horneado en el estado inicial
+// + una suma "CS64". Valor = "<16 hex>-<64 hex>" sobre "<ticks de Windows redondeados a 5 min><token>".
+const M = 0xFFFFFFFFn;
+const H = (list) => list.map(BigInt);
+const SHA_INITIAL = H([0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19]);
+const SHA_STATE = H([0xFD9FBEA2, 0x91243CE7, 0xBE499094, 0xCD2E1E0A, 0x6C006F49, 0x04BD35AB, 0xFEB0A7E4, 0x03EFFBD2]);
+const SHA_SCHEDULE = H([0xEB24BF9E, 0x1558691F, 0xA0C09EE2, 0x0CFA32BA, 0xA622EE8C, 0xD1DD9491, 0xC0DD25A0, 0xF9E70AB6, 0xF0C31573, 0x7058CE4E, 0x7188E606, 0x00E5AB33, 0xD258B060, 0x72766564]);
+const K = H([0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5, 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5, 0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3, 0x72BE5D74, 0x80DEB1FE, 0x9BDC06A7, 0xC19BF174,
+  0xE49B69C1, 0xEFBE4786, 0x0FC19DC6, 0x240CA1CC, 0x2DE92C6F, 0x4A7484AA, 0x5CB0A9DC, 0x76F988DA, 0x983E5152, 0xA831C66D, 0xB00327C8, 0xBF597FC7, 0xC6E00BF3, 0xD5A79147, 0x06CA6351, 0x14292967,
+  0x27B70A85, 0x2E1B2138, 0x4D2C6DFC, 0x53380D13, 0x650A7354, 0x766A0ABB, 0x81C2C92E, 0x92722C85, 0xA2BFE8A1, 0xA81A664B, 0xC24B8B70, 0xC76C51A3, 0xD192E819, 0xD6990624, 0xF40E3585, 0x106AA070,
+  0x19A4C116, 0x1E376C08, 0x2748774C, 0x34B0BCB5, 0x391C0CB3, 0x4ED8AA4A, 0x5B9CCA4F, 0x682E6FF3, 0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208, 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2]);
+const SHA_ADJ = 0xC9DC06A7n;
+const K_BLOCK = [...K.slice(0, 14), SHA_ADJ, ...K.slice(15)];
+const SIG0_ADJ = 0x059C0B80n;
+const SIG1_ADJ = 0x000B92C0n;
+const CS64_COEF = [[0xE82E91B1, 0xB32700D0], [0x44DE24C6, 0x88DFF51D], [0x3BEB65BC, 0x29514038], [0xC89C5933, 0xB328CBDF], [0x8D1EC211, 0xD405B4D5], [0x314EF5D5, 0x26E55F3C], [0xE92491B1, 0x607801C6],
+  [0xF0A5B9D5, 0x82B2C1FB], [0x06064CF3, 0xFA51A3DA], [0xDA79FA60, 0x207CC464], [0xBED20560, 0x3C3C74F3], [0x89F9C9F8, 0xD2D14B61], [0x35FA38C6, 0xBB04A2C1], [0xCB49E3C6, 0xC5626167]].map(H);
+const CS64_FACTOR = 0x82893933n;
+const CS64_ADJ0 = 0xF2F90B1An;
+const CS64_ADJ1 = 0x0B1A0000n;
+const rotr = (x, n) => ((x >> BigInt(n)) | (x << BigInt(32 - n))) & M;
+const rol16 = (x) => (((x & M) << 16n) | ((x & M) >> 16n)) & M;
+const sigma0 = (v) => rotr(v, 7) ^ rotr(v, 18) ^ (v >> 3n);
+const sigma1 = (v) => rotr(v, 17) ^ rotr(v, 19) ^ (v >> 10n);
+function expand(w, first = 16) { for (let i = first; i < 64; i++) w[i] = (sigma1(w[i - 2]) + w[i - 7] + sigma0(w[i - 15]) + w[i - 16]) & M; }
+function rounds(state, w, first = 0) {
+  let [a, b, c, d, e, f, g, h] = state;
+  const k = first === 14 ? K_BLOCK : K;
+  for (let i = first; i < 64; i++) {
+    const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (g ^ (e & (f ^ g))) + k[i] + w[i]) & M;
+    const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) | (c & (a | b)))) & M;
+    [a, b, c, d, e, f, g, h] = [(t1 + t2) & M, a, b, c, (d + t1) & M, e, f, g];
+  }
+  return [a, b, c, d, e, f, g, h];
+}
+const be = (buf, i, n) => { let v = 0n; for (let j = 0; j < n; j++) v = (v << 8n) | BigInt(buf[i + j] ?? 0); return v; };
+function shaInit(d) {
+  const w = new Array(14).fill(0n);
+  w.push(be(d, 0, 3), be(d, 3, 4));
+  for (let i = 16; i < 30; i++) {
+    let v = SHA_SCHEDULE[i - 16];
+    if (i - 2 >= 14) v += i === 16 ? sigma1(w[i - 2]) ^ SIG1_ADJ : sigma1(w[i - 2]);
+    if (i - 7 >= 14) v += w[i - 7];
+    if (i - 15 >= 14) v += i === 29 ? sigma0(w[i - 15]) ^ SIG0_ADJ : sigma0(w[i - 15]);
+    w.push(v & M);
+  }
+  w.push((sigma1(w[28]) + w[23] + sigma0(w[15]) + w[14] + SHA_ADJ - K[14] + (1n << 34n)) & M);
+  expand(w, 31);
+  const work = rounds(SHA_STATE, w, 14);
+  return SHA_INITIAL.map((x, i) => (x + work[i]) & M);
+}
+function shaDigest(data) {
+  const length = 57 + data.length;
+  const padLen = (((55 - length) % 64) + 64) % 64;
+  const padded = Buffer.concat([data.subarray(7), Buffer.from([0x80]), Buffer.alloc(padLen), (() => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(length * 8)); return b; })()]);
+  let state = shaInit(data.subarray(0, 7));
+  for (let o = 0; o < padded.length; o += 64) {
+    const w = []; for (let j = 0; j < 16; j++) w.push(be(padded, o + j * 4, 4));
+    expand(w);
+    const work = rounds(state, w);
+    state = state.map((x, i) => (x + work[i]) & M);
+  }
+  const out = Buffer.alloc(32); state.forEach((x, i) => out.writeUInt32BE(Number(x), i * 4));
+  return out;
+}
+function cs64(data, digest) {
+  let keyA = BigInt(digest.readUInt32LE(0)) | 1n;
+  let keyB = BigInt(digest.readUInt32LE(4)) | 1n;
+  const factors = [(keyA * CS64_FACTOR) & M, (keyB * CS64_FACTOR) & M];
+  const terms = CS64_COEF.map(([c], i) => (c * factors[i % 2]) & M);
+  const offsets = CS64_COEF.map(([, o]) => o);
+  const raw = Buffer.concat([Buffer.from([0]), data]);
+  const padded = Buffer.concat([raw, Buffer.alloc((4 - (raw.length % 4)) % 4)]);
+  const words = []; for (let i = 0; i < padded.length; i += 4) words.push(BigInt(padded.readUInt32LE(i)));
+  if (words.length % 2) words.push(0n);
+  words.forEach((word, i) => {
+    let term = word * (i % 2 === 0 ? keyA : keyB);
+    let offset = rol16(word) * (i % 2 === 0 ? 0xEF0569FBn : 0xC31713DBn);
+    if (i === 0) { term += CS64_ADJ0 * factors[0]; offset += CS64_ADJ1; }
+    terms.push(term & M); offsets.push(offset & M);
+  });
+  let swapAcc = 0n, swapLast = 0n, state = 0n, acc = 0n;
+  for (let i = 0; i < terms.length; i += 2) {
+    const x = terms[i], y = terms[i + 1];
+    let t = rol16((offsets[i] + x) & M);
+    let q = (t * 0x76F50F34n) & M;
+    swapAcc += (rol16(q) * 0xC3EFEA97n + q) & M;
+    t = rol16((offsets[i + 1] + y) & M);
+    q = (t * 0x1881CE3Cn) & M;
+    swapLast = (rol16(q) * 0x35BD1EC9n + q) & M;
+    swapAcc = (swapAcc + swapLast) & M;
+    state = (state * keyA + x) & M;
+    state = (rol16(state) * 0xCF98B111n) & M;
+    state = (rol16(state) * 0x87085B9Fn) & M;
+    state = (rol16(state) * 0x12CEB96Dn) & M;
+    state = (rol16(state) * 0x257E1D83n) & M;
+    acc += state;
+    t = (state * keyB + y) & M;
+    t = (rol16(t) * 0xA27416F5n) & M;
+    t = (rol16(t) * 0xD38396FFn) & M;
+    state = (rol16((rol16(t) * 0x7C932B89n) & M) * 0xBFA49F69n) & M;
+    acc = (acc + state) & M;
+  }
+  return [swapLast ^ state, swapAcc ^ acc];
+}
+let clockSkew = 0;   // segundos; se corrige con la hora del servidor si responde 403
+export function secMsGec(unixSeconds = Date.now() / 1000 + clockSkew) {
+  let ticks = Math.floor(unixSeconds) + 11644473600;
+  ticks -= ticks % 300;
+  const data = Buffer.from(`${BigInt(ticks) * 10_000_000n}${TOKEN}`, "ascii");
+  const digest = shaDigest(data);
+  const [lo, hi] = cs64(data, digest);
+  const c = Buffer.alloc(8); c.writeUInt32LE(Number(lo), 0); c.writeUInt32LE(Number(hi), 4);
+  return `${c.toString("hex").toUpperCase()}-${digest.toString("hex").toUpperCase()}`;
+}
+const xml = (s) => String(s).replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c]);
+
+// Texto → mp3 (Buffer). rate/pitch como en SSML ("+10%", "+0Hz").
+export function synthesize(text, { voice = VOICE, rate = "+8%", pitch = "+0Hz", timeoutMs = 12_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const url = `${URL_BASE}?TrustedClientToken=${TOKEN}&Sec-MS-GEC=${secMsGec()}&Sec-MS-GEC-Version=2-${CHROMIUM}&ConnectionId=${randomUUID().replace(/-/g, "")}`;
+    const ws = new WebSocket(url, {
+      headers: {
+        Pragma: "no-cache", "Cache-Control": "no-cache", "Accept-Encoding": "gzip, deflate, br, zstd", "Accept-Language": "en-US,en;q=0.9",
+        Cookie: `muid=${randomUUID().replace(/-/g, "").toUpperCase()};`,
+        Origin: "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold",
+        "User-Agent": `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROMIUM.split(".")[0]}.0.0.0 Safari/537.36 Edg/${CHROMIUM.split(".")[0]}.0.0.0`,
+      },
+    });
+    const chunks = [];
+    const timer = setTimeout(() => { ws.terminate(); reject(new Error("tts_timeout")); }, timeoutMs);
+    const done = (err) => { clearTimeout(timer); try { ws.close(); } catch {} if (err) reject(err); else if (!chunks.length) reject(new Error("tts_empty")); else resolve(Buffer.concat(chunks)); };
+    ws.on("open", () => {
+      const ts = new Date().toString();
+      ws.send(`X-Timestamp:${ts}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n` +
+        '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}');
+      ws.send(`X-RequestId:${randomUUID().replace(/-/g, "")}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${ts}Z\r\nPath:ssml\r\n\r\n` +
+        `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='es-ES'><voice name='${voice}'><prosody pitch='${pitch}' rate='${rate}' volume='+0%'>${xml(text)}</prosody></voice></speak>`);
+    });
+    ws.on("message", (data, isBinary) => {
+      if (isBinary) {
+        // 2 bytes = largo de la cabecera; después la cabecera ("Path:audio") y el audio.
+        const len = data.readUInt16BE(0);
+        if (data.subarray(2, 2 + len).toString().includes("Path:audio")) chunks.push(data.subarray(2 + len));
+      } else if (String(data).includes("Path:turn.end")) done();
+    });
+    // 403 con la hora del servidor: se corrige el desfase del reloj para la próxima frase.
+    ws.on("unexpected-response", (req, res) => {
+      const server = Date.parse(res.headers.date || "");
+      if (res.statusCode === 403 && Number.isFinite(server)) clockSkew = (server - Date.now()) / 1000;
+      done(new Error(`tts_http_${res.statusCode}`));
+    });
+    ws.on("error", (e) => done(e));
+    ws.on("close", () => done());
+  });
+}
+
+// Caché en disco + cola (de a una frase) para no abrir muchas conexiones a la vez.
+export function createVoice({ dir, log = console, synth = synthesize }) {
+  mkdirSync(dir, { recursive: true });
+  let chain = Promise.resolve();
+  let failures = 0;
+  let pausedUntil = 0;
+  return {
+    dir,
+    // Devuelve la ruta pública del mp3 o null si no se pudo (el show sigue sin voz).
+    say(text) {
+      const name = `${createHash("sha256").update(`${VOICE}|${text}`).digest("hex").slice(0, 24)}.mp3`;
+      const path = join(dir, name);
+      if (existsSync(path)) return Promise.resolve(`/api/dance/voice/${name}`);
+      if (Date.now() < pausedUntil) return Promise.resolve(null);
+      const job = chain.then(async () => {
+        if (existsSync(path)) return `/api/dance/voice/${name}`;
+        try {
+          writeFileSync(path, await synth(text));
+          failures = 0;
+          return `/api/dance/voice/${name}`;
+        } catch (e) {
+          // Tras 3 fallos seguidos se descansa 2 min (servicio caído o cambió): sin voz, sin trabar el show.
+          if (++failures >= 3) { pausedUntil = Date.now() + 120_000; failures = 0; }
+          log.warn("[dance] voz:", e.message);
+          return null;
+        }
+      });
+      chain = job.catch(() => null);
+      return job;
+    },
+    file(name) {
+      if (!/^[a-f0-9]{24}\.mp3$/.test(name)) return null;
+      const path = join(dir, name);
+      return existsSync(path) ? readFileSync(path) : null;
+    },
+  };
+}
+
+// ---------- Qué dice el narrador ----------
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+// Nombres de usuario legibles en voz: sin guiones bajos y separando números ("dani_2010" → "dani 2010").
+export const spoken = (name) => String(name || "").replace(/[_@]+/g, " ").replace(/([a-zA-Z])(\d)/g, "$1 $2").replace(/\s+/g, " ").trim().slice(0, 30);
+
+// Frases por evento. Nunca piden regalos ni prometen nada a cambio (políticas de TikTok): anuncian,
+// celebran y agradecen. El recordatorio de "cómo jugar" es solo cada promptSeconds.
+export function lineFor(e) {
+  switch (e.type) {
+    case "join": {
+      const n = spoken(e.entry?.display || e.entry?.name);
+      if (e.where === "dancer") return pick([`¡${n} entra a la pista de baile!`, `¡Atención! ¡${n} sube al escenario!`, `¡Llegó ${n} a la pista! ¡Que empiece el show!`, `¡Bienvenido a la pista, ${n}!`]);
+      return pick([`¡${n} ya está en la fila!`, `${n}, estás en la fila, número ${e.position}.`, `¡Bienvenido, ${n}! Ya tienes tu turno en la fila.`]);
+    }
+    case "gifts": {
+      const n = spoken(e.nick);
+      const what = e.count > 1 ? `${e.count} ${e.gift}` : `${e.gift}`;
+      return pick([`¡Gracias, ${n}, por ${what}!`, `¡Muchas gracias, ${n}! ¡Qué detallazo!`, `¡${n}, gracias por el apoyo!`, `¡Gracias por ${what}, ${n}!`]);
+    }
+    case "prompt":
+      return pick(["¿Quieres bailar en la pista? Escribe tu nombre de usuario en el chat.", "Si quieres que tu personaje salga bailando, escribe tu usuario en el chat.", "¿Quién más quiere bailar? Solo escribe tu nombre de usuario en el chat."]);
+    case "dj": return `¡Tenemos nuevo DJ! ¡${spoken(e.name)} toma la cabina!`;
+    case "round_start": return e.n > 1 ? pick([`¡Ronda ${e.n}! ¡A bailar!`, `¡Empieza la ronda ${e.n}!`]) : pick(["¡Empieza la ronda! ¡A bailar!", "¡Que empiece la batalla de baile!"]);
+    case "winner":
+      if (e.entry) return e.wins > 1 ? `¡${spoken(e.entry.display || e.entry.name)} gana otra vez! ¡Lleva ${e.wins} rondas seguidas!` : pick([`¡${spoken(e.entry.display || e.entry.name)} gana la ronda!`, `¡Y el ganador es… ${spoken(e.entry.display || e.entry.name)}!`]);
+      return e.points > 0 ? "¡Empate! ¡Qué ronda tan reñida!" : null;
+    case "narrate": return e.text;
+    default: return null;
+  }
+}
