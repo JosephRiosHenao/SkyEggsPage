@@ -96,6 +96,7 @@ cd site && python3 -m http.server 8080   # los __SITE_URL__ quedan sin reemplaza
 - Íconos reales de los regalos: `api/src/danceGifts.js` (lista pública de TikTok, guardada en `MEDIA_DIR/dance/gifts/`, servida en `/api/dance/gift/<id>`).
 - Páginas: `site/dance/` (pantallas para TikTok LIVE Studio, fondo transparente: `?view=top|queue|alerts|feed|audio|all&k=<clave>`; `core.js` = SSE, música sincronizada con el reloj de la PC, efectos de sonido sintetizados y confeti) y `site/dance/control/` (control del dueño, misma sesión de Discord). Entrada en el panel: Administración → Dance Zone (live).
 - 2026-12-15 noche: control en pestañas, cámara del juego (`camera`/`camCue` en el estado, la mueve `DanceLiveClient`), métricas permanentes (`dance_player_stats`, `dance_donor_stats`, `dance_gift_log`, `dance_sessions`, `GET /api/mod/dance/stats`) y reproductor de música con Web Audio (`core.js`, volumen igualado, `?debug=1`).
+- 2026-12-16: narrador `api/src/danceVoice.js` (Edge-TTS, voz Gonzalo, firma Sec-MS-GEC v2; `DANCE_VOICE=off`; dependencia `ws`), modo maniquí (`vacateMode`), golpes de la música (`beats`, los mide el control), director `cine`, recarga sola de las pantallas.
 - CSP: `img-src` admite las fotos de TikTok (`*.tiktokcdn*.com`, `*.ibyteimg.com`).
 - Detalle y lista de comprobación: `docs/sistemas/dance-zone.md` del proyecto.
 

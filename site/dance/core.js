@@ -231,6 +231,8 @@
         return { ctx: out.ctx.state, url: cur.url, pos: now, want, drift: now == null ? null : ((now - want + len / 2) % len + len) % len - len / 2, norm: cur.item.norm, level: cur.level, latency: latency() };
       },
       mute(m) { if (out) out.master.gain.value = m ? 0 : cfg.volume; },
+      // Baja la música mientras habla el narrador (on) y la vuelve a subir (off), con rampa suave.
+      duck(on) { if (!out) return; out.master.gain.setTargetAtTime(Math.max(0, Math.min(1, cfg.volume ?? 0.8)) * (on ? 0.35 : 1), out.ctx.currentTime, on ? 0.08 : 0.35); },
       unlock() { const { ctx } = ensure(); return ctx.resume().then(() => { setBlocked(ctx.state !== "running"); step(); }).catch(() => setBlocked(true)); },
       onBlocked(fn) { listeners.add(fn); fn(blocked); },
     };
@@ -366,6 +368,8 @@
       },
       dethrone() { const s = t0(); tone(110, s, 0.8, { type: "sine", gain: 0.5, slide: 0.4 }); noise(s, 0.5, { gain: 0.3, from: 120, to: 60 }); arp([79, 75, 72, 67], 0.1, { type: "sawtooth", gain: 0.08, dur: 0.3 }); },
       bad() { tone(160, t0(), 0.25, { type: "sawtooth", gain: 0.12, slide: 0.7 }); },
+      // Trueno (entrada a la pista con rayo): chasquido agudo + retumbo grave que se apaga.
+      thunder() { const s = t0(); noise(s, 0.18, { gain: 0.45, from: 6000, to: 1500, q: 0.6 }); noise(s + 0.05, 2.2, { gain: 0.5, from: 400, to: 40, q: 0.5 }); tone(48, s + 0.05, 1.8, { type: "sine", gain: 0.6, slide: 0.6 }); },
       // Barrido de cámara: ruido que sube y baja de tono (acompaña los planos especiales).
       whoosh() { const s = t0(); noise(s, 0.45, { gain: 0.16, from: 300, to: 4000, q: 1.2 }); noise(s + 0.2, 0.35, { gain: 0.08, from: 5000, to: 900, q: 1 }); },
     };
@@ -426,5 +430,47 @@
     return wrap;
   }
 
-  window.Dance = { connect, musicPlayer, el, fmtTime, flip, key, params, sfxEngine, confetti, countTo, avatar };
+  // ---------- narrador (mp3 de Edge-TTS que genera la API) ----------
+  // Cola: una frase a la vez. Mientras habla, la música baja (music.duck).
+  function voicePlayer(music) {
+    const queue = [];
+    let busy = false;
+    async function next() {
+      if (busy || !queue.length) return;
+      busy = true;
+      const { url, volume } = queue.shift();
+      try {
+        const { ctx, input } = audioOut();
+        const buf = await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
+        const src = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        gain.gain.value = Math.max(0, Math.min(1.5, volume ?? 1));
+        src.buffer = buf;
+        src.connect(gain).connect(input);
+        music?.duck(true);
+        await new Promise((resolve) => { src.onended = resolve; src.start(); setTimeout(resolve, (buf.duration + 1) * 1000); });
+      } catch {}
+      music?.duck(false);
+      busy = false;
+      setTimeout(next, 250);
+    }
+    return { say(url, volume) { if (queue.length < 4) queue.push({ url, volume }); next(); } };
+  }
+
+  // ---------- recarga sola con la versión nueva ----------
+  // LIVE Studio deja las fuentes «Enlace» abiertas horas: si se despliega una versión nueva (cambia el ?v=
+  // de los scripts en el HTML), la pantalla se recarga sola. También se recarga si el control lo pide.
+  function autoReload() {
+    const mine = (document.querySelector('script[src*="core.js"]')?.getAttribute("src") || "").split("v=")[1] || "";
+    if (!mine || mine.startsWith("__")) return;
+    setInterval(async () => {
+      try {
+        const html = await (await fetch(location.pathname, { cache: "no-store" })).text();
+        const now = (/core\.js\?v=([^"'&]+)/.exec(html) || [])[1];
+        if (now && now !== mine) location.reload();
+      } catch {}
+    }, 60_000);
+  }
+
+  window.Dance = { connect, musicPlayer, voicePlayer, autoReload, el, fmtTime, flip, key, params, sfxEngine, confetti, countTo, avatar };
 })();
