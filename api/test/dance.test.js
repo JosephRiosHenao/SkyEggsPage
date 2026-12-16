@@ -303,25 +303,50 @@ test("trends: cada ronda elige uno al azar; suena solo si alguien va ganando (em
   assert.notEqual(show.snapshot().music.mode, "trend");
 });
 
-test("aviso 'escribe tu usuario': solo si hace rato que nadie nuevo entra", async () => {
+test("recordatorio 'cómo jugar': solo si hace rato que nadie nuevo entra, nunca menos de 120 s", async () => {
   const { show, adv } = make();
   show.updateSettings({ promptSeconds: 30 });
+  assert.equal(show.settings.promptSeconds, 120, "mínimo 120 s");
   const prompts = [];
   show.on((kind, e) => { if (e?.type === "prompt") prompts.push(e); });
   show.action("start");
-  adv(20_000); show.tick();
+  adv(80_000); show.tick();
   await chat(show, "t0", "alice_1");
-  adv(20_000); show.tick();
+  adv(80_000); show.tick();
   assert.equal(prompts.length, 0);
-  adv(11_000); show.tick();
+  adv(41_000); show.tick();
   assert.equal(prompts.length, 1);
-  adv(5000); show.tick();
+  adv(20_000); show.tick();
   assert.equal(prompts.length, 1, "no se repite antes de tiempo");
-  adv(30_000); show.tick();
+  adv(120_000); show.tick();
   assert.equal(prompts.length, 2);
   show.updateSettings({ promptSeconds: 0 });
-  adv(100_000); show.tick();
+  adv(400_000); show.tick();
   assert.equal(prompts.length, 2);
+});
+
+test("racha: desde la victoria seguida nº streakSpinFrom el premio trae 1 tirada de Spin Rewards", async () => {
+  const { show, prizes, adv } = make();
+  show.updateSettings({ resultSeconds: 3, breakSeconds: 0, streakSpinFrom: 3, keepLosersIfNoQueue: true });
+  for (const [i, n] of ["alice_1", "bob", "carla"].entries()) await chat(show, `t${i}`, n);
+  show.action("start"); ready(show);
+  for (let r = 1; r <= 4; r++) {
+    show.onGift({ tiktokId: "f", giftName: "Rose", diamonds: 1, count: 1 });
+    adv(60_000); show.tick(); adv(3000); show.tick(); show.tick();
+  }
+  assert.deepEqual(prizes.map((p) => [p.streak, p.spins]), [[1, 0], [2, 0], [3, 1], [4, 1]]);
+  assert.equal(show.grantPrize({ rid: 101, rolls: 5, spins: 1, streak: 7, roundId: "x" }).length, 24);
+  assert.equal(show.db.prepare("SELECT pack FROM rewards ORDER BY created_at DESC LIMIT 1").get().pack, "win5s1t7");
+});
+
+test("donación falsa bloqueada con el live de TikTok conectado", async () => {
+  const { show } = make();
+  for (const [i, n] of ["alice_1", "bob", "carla"].entries()) await chat(show, `t${i}`, n);
+  show.action("start"); ready(show);
+  show.setTiktok({ state: "live" });
+  assert.equal(show.action("fakeGift", { slot: 0, count: 5 }).error, "live_on");
+  show.setTiktok({ state: "off" });
+  assert.equal(show.action("fakeGift", { slot: 0, count: 5 }).ok, true);
 });
 
 test("entre rondas no hay silencio: suena la de empate mientras el show está encendido", async () => {

@@ -75,7 +75,7 @@
         btn("⏭ Terminar ronda ya", "", action("endRound", {}, "Ronda terminada")),
         btn("⏩ Saltar anuncio", "", action("skipResult")),
         btn("🔁 Reiniciar música", "", action("restartMusic")),
-        btn("📣 Pedir usuarios ahora", "", action("prompt", {}, "Aviso enviado al live")),
+        btn("📣 Recordar cómo jugar", "", action("prompt", {}, "Recordatorio en el live (sin sonido)")),
       ));
     // Escenario y fila
     ui.stage = el("div", { class: "stage" });
@@ -86,7 +86,7 @@
     ui.addName = input({ placeholder: "Usuario de Roblox", autocomplete: "off" });
     ui.addNick = input({ placeholder: "Nombre de TikTok (opcional)", autocomplete: "off" });
     const intervene = box("🛠 Intervenir",
-      field("Nombre de las donaciones falsas", ui.fakeNick, "Las donaciones falsas mueven la barra y salen en pantalla como un regalo normal, pero no cuentan para el DJ. Los botones 🎁 están en cada bailarín (solo durante la ronda)."),
+      field("Nombre de las donaciones falsas", ui.fakeNick, "Solo para probar SIN estar en vivo: mueven la barra y salen en pantalla como un regalo normal (no cuentan para el DJ ni las métricas). Con TikTok conectado se bloquean: en un live real serían interacción falsa."),
       el("div", { class: "row" }, ui.addName, ui.addNick, btn("➕ Agregar a la fila", "btn--go", (b) => act(b, async () => {
         const r = await api("/api/mod/dance/action", { action: "addUser", name: ui.addName.value.trim(), nick: ui.addNick.value.trim() });
         if (r.ok) { ui.addName.value = ""; ui.addNick.value = ""; }
@@ -236,7 +236,9 @@
       field("Premio del ganador: tiradas de huevo en Sky Eggs", ui.prize, "0 = sin premio. Llega con animación al entrar a Sky Eggs, aunque nunca haya jugado."),
       field("DJ cuando nadie ha donado", ui.djDefault),
       field("Máximo de personas en la fila", ui.queueMax),
-      field("Pedir usuarios si nadie nuevo entra en (s)", ui.promptSec = input({ type: "number", min: "0", max: "3600", value: String(st.promptSeconds ?? 60) }), "Sale en el live «¡Escribe tu usuario de Roblox en el chat!» con sonido, y se repite cada ese tiempo mientras nadie nuevo entre. 0 = nunca."),
+      field("Recordar cómo jugar si nadie nuevo entra en (s)", ui.promptSec = input({ type: "number", min: "0", max: "3600", value: String(st.promptSeconds ?? 300) }), "Cartel «Cómo entrar a bailar», sin sonido. Mínimo 120 s, 0 = nunca. La barra siempre muestra el letrero fijo «Cómo jugar». No lo pongas muy seguido: TikTok sanciona pedir interacción de forma repetida."),
+      field("Tirada extra de Spin Rewards desde la victoria seguida nº", ui.streakSpin = input({ type: "number", min: "0", max: "100", value: String(st.streakSpinFrom ?? 6) }), "Desde esa victoria seguida, cada victoria da además 1 tirada de la ruleta (le llega con un correo). 6 = más de 5 seguidas. 0 = nunca."),
+      el("label", { class: "check" }, ui.showPrize = check({ checked: st.showPrize !== false }), " El anuncio del ganador dice que su premio lo espera en Huevos del Cielo (nunca se liga a donar)"),
       el("label", { class: "check" }, ui.autoNext, " Empezar la siguiente ronda sola"),
       el("label", { class: "check" }, ui.keepLosers, " Si la fila está vacía, los perdedores siguen bailando"));
 
@@ -444,7 +446,7 @@
       dances: Object.fromEntries(Object.entries(ui.dances).map(([k, i]) => [k, i.value.trim()])),
       ...Object.fromEntries(Object.entries(ui.tracks).map(([k, tr]) => [k, { url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000), gain: Number(tr.gain.value) || 1, choreo: tr.choreo.value() }])),
       trends: ui.trends.map((c) => c.value()),
-      promptSeconds: Number(ui.promptSec.value),
+      promptSeconds: Number(ui.promptSec.value), streakSpinFrom: Number(ui.streakSpin.value), showPrize: ui.showPrize.checked,
       fadeSeconds: Number(ui.fade.value), breakSeconds: Number(ui.breakSec.value),
       volume: Number(ui.volume.value), sfxVolume: Number(ui.sfxVolume.value), syncOffsetMs: Number(ui.offset.value),
       roundSeconds: Number(ui.roundSec.value), resultSeconds: Number(ui.resultSec.value),
@@ -683,7 +685,7 @@
         el("p", { class: "dancer__score" }, `${d.score} pts · ${({ lead: "🔥 adelante", back: "atrás", win: "🏆 ganó", lose: "perdió", dance: "bailando" })[d.pose] || ""}`),
         d.state === "loading" ? el("p", { class: "pill pill--warn" }, "Cargando en el juego…") : null,
         d.top?.length ? el("p", { class: "dancer__donors" }, ...d.top.map((t, k) => el("span", {}, `${k === 0 ? "⭐" : ""}${t.nick} ${t.coins}`))) : null,
-        s.phase === "round" ? el("div", { class: "row row--center" }, ...[1, 10, 100].map((n) => btn(`🎁 +${n}`, "btn--small btn--gift", (b) => action("fakeGift", { slot: i, count: n, nick: ui.fakeNick.value.trim() || "Admin" })(b)))) : null,
+        s.phase === "round" && s.tiktokStatus?.state !== "live" ? el("div", { class: "row row--center" }, ...[1, 10, 100].map((n) => btn(`🎁 +${n}`, "btn--small btn--gift", (b) => action("fakeGift", { slot: i, count: n, nick: ui.fakeNick.value.trim() || "Admin" })(b)))) : null,
         el("div", { class: "row row--center" },
           d.state === "loading" ? btn("Marcar listo", "btn--small", action("markReady", { rid: d.rid })) : null,
           btn("Quitar", "btn--small btn--red", action("remove", { rid: d.rid }, "Quitado"))),
