@@ -174,7 +174,7 @@ export async function synthesize(text, { voice = VOICE, rate = "+8%", pitch = "+
 
 // Caché en disco + cola (de a una frase) para no abrir muchas conexiones a la vez.
 export function createVoice({ dir, log = console, synth = synthesize }) {
-  mkdirSync(dir, { recursive: true });
+  // La carpeta se crea al guardar la primera frase (no al arrancar: en las pruebas no hay MEDIA_DIR con permisos).
   let chain = Promise.resolve();
   let failures = 0;
   let pausedUntil = 0;
@@ -189,7 +189,9 @@ export function createVoice({ dir, log = console, synth = synthesize }) {
       const job = chain.then(async () => {
         if (existsSync(path)) return `/api/dance/voice/${name}`;
         try {
-          writeFileSync(path, await synth(text));
+          const mp3 = await synth(text);
+          mkdirSync(dir, { recursive: true });
+          writeFileSync(path, mp3);
           failures = 0;
           return `/api/dance/voice/${name}`;
         } catch (e) {
