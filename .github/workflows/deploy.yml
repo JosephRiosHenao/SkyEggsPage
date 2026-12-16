@@ -97,6 +97,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           prs=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=15"             --jq '[.[] | select(.merged_at != null) | {number, title, body: ((.body // "")[0:6000]), merged_at, merge_commit_sha, head_ref: .head.ref}]' || echo '[]')
+          # Commits de cada PR (primer renglón): si el PR no trae notas, la entrada usa sus commits y nunca queda vacía.
+          withc='[]'
+          for n in $(printf '%s' "$prs" | jq -r '.[].number'); do
+            c=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${n}/commits?per_page=50" --jq '[.[].commit.message | split("\n")[0]]' || echo '[]')
+            withc=$(jq -c --argjson c "$c" --argjson n "$n" --argjson all "$prs" '. + [($all[] | select(.number == $n) | . + {commits: $c})]' <<< "$withc")
+          done
+          prs="$withc"
           payload=$(jq -cn --arg sha "$GITHUB_SHA" --argjson prs "$prs" '{sha: $sha, prs: $prs}')
           echo "payload=$(printf '%s' "$payload" | base64 -w0)" >> "$GITHUB_OUTPUT"
 

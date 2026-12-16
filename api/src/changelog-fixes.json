@@ -1,0 +1,75 @@
+{
+  "_info": "Correcciones de entradas ya publicadas del changelog. Se aplican una vez cada una al arrancar la API (applyChangelogFixes). Para corregir otra entrada, añadir un objeto con una key nueva.",
+  "fixes": [
+    {
+      "key": "2026-12-16-web-pr28",
+      "notesId": "pr:28",
+      "notes": {
+        "title": { "en": "Game and website changelog", "es": "Changelog del juego y de la página" },
+        "summary": { "en": "Every game and website update is now saved on skyeggs.pro/changelog and announced on Discord.", "es": "Cada actualización del juego y de la página ahora queda guardada en skyeggs.pro/changelog y se anuncia en Discord." },
+        "new": [
+          { "en": "New changelog page with the full history of Sky Eggs since launch", "es": "Nueva página de cambios con todo el historial de Sky Eggs desde el lanzamiento" },
+          { "en": "Every update is announced on Discord, with buttons to read it in English or Spanish", "es": "Cada actualización se anuncia en Discord, con botones para leerla en inglés o en español" }
+        ]
+      }
+    },
+    {
+      "key": "2026-12-16-web-pr32",
+      "notesId": "pr:32",
+      "notes": {
+        "title": { "en": "Dance Zone: TikTok LIVE show with Roblox dancers", "es": "Dance Zone: show en vivo de TikTok con bailarines de Roblox" },
+        "summary": { "en": "A new live show on our TikTok where Roblox players dance in rounds.", "es": "Un nuevo show en vivo en nuestro TikTok donde jugadores de Roblox bailan por rondas." },
+        "new": [
+          { "en": "Dance Zone: join the dance queue from the TikTok LIVE chat and compete in rounds", "es": "Dance Zone: únete a la fila de baile desde el chat del LIVE de TikTok y compite por rondas" },
+          { "en": "Live screens with the queue, the scoreboard, the DJ and alerts", "es": "Pantallas del live con la fila, la tabla de puntos, el DJ y las alertas" }
+        ]
+      }
+    },
+    {
+      "key": "2026-12-16-web-pr33",
+      "notesId": "pr:33",
+      "notes": {
+        "title": { "en": "Dance Zone: first live adjustments", "es": "Dance Zone: ajustes del primer live" },
+        "improved": [
+          { "en": "Anti-AFK warning and the queue can be filled with several players at once", "es": "Aviso anti-AFK y la fila se puede llenar con varios jugadores a la vez" },
+          { "en": "Better music, sounds, score bar and queue after the first live", "es": "Mejor música, sonidos, barra de puntos y fila después del primer live" }
+        ]
+      }
+    },
+    {
+      "key": "2026-12-16-web-pr34",
+      "notesId": "pr:34",
+      "notes": {
+        "title": { "en": "Dance Zone: music and player fixes", "es": "Dance Zone: arreglos de música y reproductor" },
+        "improved": [
+          { "en": "Music for the leader and for ties, and a bigger score bar", "es": "Música para el líder y para los empates, y una barra de puntos más grande" }
+        ],
+        "fixed": [
+          { "en": "The music player no longer cuts out and the live screens always load the latest version", "es": "El reproductor ya no se corta y las pantallas del live siempre cargan la versión más nueva" }
+        ]
+      }
+    },
+    {
+      "key": "2026-12-16-web-pr38",
+      "notesId": "pr:38",
+      "notes": {
+        "title": { "en": "Dance Zone: no top-down camera shot", "es": "Dance Zone: sin plano desde arriba en la cámara" },
+        "improved": [
+          { "en": "The Dance Zone camera no longer uses the shot from above, so dancers are always easy to see", "es": "La cámara de la Dance Zone ya no usa el plano desde arriba, así los bailarines siempre se ven bien" }
+        ]
+      }
+    },
+    {
+      "key": "2026-12-16-krampus-v234",
+      "genericPlace": "76115974028314",
+      "genericVersion": "v234",
+      "mergeInto": "2026-12-islas-tutoriales"
+    },
+    {
+      "key": "2026-12-16-plaza-v316",
+      "genericPlace": "133190285552303",
+      "genericVersion": "v316",
+      "mergeInto": "2026-12-islas-tutoriales"
+    }
+  ]
+}
