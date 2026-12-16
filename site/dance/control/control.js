@@ -261,6 +261,8 @@
       nCheck("join", "Anuncia a quien entra a la pista o a la fila"), nCheck("gifts", "Agradece los regalos (por persona, sin pedir más)"),
       nCheck("dj", "Anuncia al DJ nuevo"), nCheck("round", "Anuncia cada ronda"), nCheck("winner", "Anuncia al ganador"),
       nCheck("prompt", "Dice cómo jugar cuando toca el recordatorio"),
+      nCheck("welcome", "Saluda a quien entra al live (una vez por persona; nombres con groserías no se dicen)"),
+      field("Como mucho un saludo cada (s)", ui.nWelcomeSec = input({ type: "number", min: "20", max: "600", value: String(st.narrator?.welcomeSeconds ?? 60) }), "Junta hasta 2 nombres por saludo. Aunque alguien entre y salga, se le saluda una sola vez (cada 6 h)."),
       el("div", { class: "row" }, ui.nTest, btn("🔊 Probar voz", "btn--small", (b) => act(b, async () => {
         const r = await api("/api/mod/dance/action", { action: "say", text: ui.nTest.value.trim() });
         if (r.ok) flash((r.screens?.audio || 0) + (r.screens?.all || 0) > 0 ? "Voz generada: suena en la pantalla de audio" : "Voz generada, pero NO hay pantalla de audio abierta: ábrela en LIVE Studio (o marca «Sonar desde esta página»)", (r.screens?.audio || 0) + (r.screens?.all || 0) > 0 ? "ok" : "warn");
@@ -484,7 +486,7 @@
       dances: Object.fromEntries(Object.entries(ui.dances).map(([k, i]) => [k, i.value.trim()])),
       ...Object.fromEntries(Object.entries(ui.tracks).map(([k, tr]) => [k, { url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000), gain: Number(tr.gain.value) || 1, beats: tr.beats, choreo: tr.choreo.value() }])),
       vacateMode: ui.vacate.value,
-      narrator: { enabled: ui.nOn.checked, volume: Number(ui.nVol.value), join: ui.nJoin.checked, gifts: ui.nGifts.checked, prompt: ui.nPrompt.checked, dj: ui.nDj.checked, winner: ui.nWinner.checked, round: ui.nRound.checked },
+      narrator: { enabled: ui.nOn.checked, volume: Number(ui.nVol.value), join: ui.nJoin.checked, gifts: ui.nGifts.checked, prompt: ui.nPrompt.checked, dj: ui.nDj.checked, winner: ui.nWinner.checked, round: ui.nRound.checked, welcome: ui.nWelcome.checked, welcomeSeconds: Number(ui.nWelcomeSec.value) },
       trends: ui.trends.map((c) => c.value()),
       promptSeconds: Number(ui.promptSec.value), streakSpinFrom: Number(ui.streakSpin.value), showPrize: ui.showPrize.checked,
       fadeSeconds: Number(ui.fade.value), breakSeconds: Number(ui.breakSec.value),

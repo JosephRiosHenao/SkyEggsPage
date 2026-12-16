@@ -221,6 +221,29 @@ const pick = (list) => list[Math.floor(Math.random() * list.length)];
 // Nombres de usuario legibles en voz: sin guiones bajos y separando números ("dani_2010" → "dani 2010").
 export const spoken = (name) => String(name || "").replace(/[_@]+/g, " ").replace(/([a-zA-Z])(\d)/g, "$1 $2").replace(/\s+/g, " ").trim().slice(0, 30);
 
+// Nombres de TikTok: pueden tener groserías o símbolos raros. Si el nombre no es seguro o no se puede
+// leer, el narrador no lo dice (saludo o agradecimiento genérico). Los nombres de Roblox no pasan por aquí:
+// Roblox ya los modera. Se normaliza (minúsculas, sin acentos, 4→a, 3→e, 1→i, 0→o, 5→s, @→a, $→s, letras
+// repetidas) y se busca cada palabra como parte del nombre.
+const BAD = `puta puto putas putos pendej verga vrga mierda coño culo culero chinga chingada joto marica maricon cabron
+zorra polla mamada mamon perra follar coger cogida pinga pija concha conchatu malparid hijueput gonorrea
+idiota estupid imbecil retrasad mongol subnormal nazi hitler kkk violad rapist rape porno porn xxx sexo sexy nude
+desnud tetas boobs hentai onlyfans fuck fck fuk shit bitch dick cock pussy nigg niga negrata fag retard whore slut
+cum semen orgasm droga drogas coca weed marihuana suicid kill matar asesin muerte nsfw horny cachond caliente`.split(/\s+/);
+function norm(s) {
+  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/4|@/g, "a").replace(/3/g, "e").replace(/1|!/g, "i").replace(/0/g, "o").replace(/5|\$/g, "s").replace(/7/g, "t")
+    .replace(/[^a-zñ_]/g, "").replace(/(.)\1+/g, "$1");
+}
+export function safeNick(nick) {
+  const n = norm(nick);
+  if (BAD.some((w) => n.includes(norm(w)))) return null;
+  // Legible: solo letras/números/espacios después de quitar emojis y símbolos, y al menos 3 letras.
+  const clean = String(nick || "").normalize("NFKC").replace(/[^\p{L}\p{N} _.-]/gu, "").replace(/[_.-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 24);
+  if ((clean.match(/\p{L}/gu) || []).length < 3) return null;
+  return spoken(clean);
+}
+
 // Frases por evento. Nunca piden regalos ni prometen nada a cambio (políticas de TikTok): anuncian,
 // celebran y agradecen. El recordatorio de "cómo jugar" es solo cada promptSeconds.
 export function lineFor(e) {
@@ -231,9 +254,17 @@ export function lineFor(e) {
       return pick([`¡${n} ya está en la fila!`, `${n}, estás en la fila, número ${e.position}.`, `¡Bienvenido, ${n}! Ya tienes tu turno en la fila.`]);
     }
     case "gifts": {
-      const n = spoken(e.nick);
+      const n = safeNick(e.nick);
       const what = e.count > 1 ? `${e.count} ${e.gift}` : `${e.gift}`;
+      if (!n) return pick([`¡Muchas gracias por ${what}!`, "¡Gracias por el apoyo!"]);
       return pick([`¡Gracias, ${n}, por ${what}!`, `¡Muchas gracias, ${n}! ¡Qué detallazo!`, `¡${n}, gracias por el apoyo!`, `¡Gracias por ${what}, ${n}!`]);
+    }
+    // Saludo a quien entra al live (uno o dos nombres ya filtrados).
+    case "welcome": {
+      const [a, b] = e.names || [];
+      if (!a) return null;
+      if (b) return pick([`¡Bienvenidos al live, ${a} y ${b}!`, `¡Hola, ${a} y ${b}! Bienvenidos a la pista de baile.`]);
+      return pick([`¡Bienvenido al live, ${a}!`, `¡Hola, ${a}! Bienvenido a la pista de baile.`, `¡Qué tal, ${a}! Bienvenido.`]);
     }
     case "prompt":
       return pick(["¿Quieres bailar en la pista? Escribe tu nombre de usuario en el chat.", "Si quieres que tu personaje salga bailando, escribe tu usuario en el chat.", "¿Quién más quiere bailar? Solo escribe tu nombre de usuario en el chat."]);
