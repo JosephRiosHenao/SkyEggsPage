@@ -6,7 +6,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import WebSocket from "ws";
 
 const TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
 const CHROMIUM = "143.0.3650.75";
@@ -132,7 +131,9 @@ export function secMsGec(unixSeconds = Date.now() / 1000 + clockSkew) {
 const xml = (s) => String(s).replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c]);
 
 // Texto → mp3 (Buffer). rate/pitch como en SSML ("+10%", "+0Hz").
-export function synthesize(text, { voice = VOICE, rate = "+8%", pitch = "+0Hz", timeoutMs = 12_000 } = {}) {
+// "ws" se carga al usarse: las pruebas de GitHub Actions corren sin node_modules (sin npm ci).
+export async function synthesize(text, { voice = VOICE, rate = "+8%", pitch = "+0Hz", timeoutMs = 12_000 } = {}) {
+  const { default: WebSocket } = await import("ws");
   return new Promise((resolve, reject) => {
     const url = `${URL_BASE}?TrustedClientToken=${TOKEN}&Sec-MS-GEC=${secMsGec()}&Sec-MS-GEC-Version=2-${CHROMIUM}&ConnectionId=${randomUUID().replace(/-/g, "")}`;
     const ws = new WebSocket(url, {
