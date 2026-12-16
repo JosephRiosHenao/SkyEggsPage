@@ -178,8 +178,10 @@ export function createVoice({ dir, log = console, synth = synthesize }) {
   let chain = Promise.resolve();
   let failures = 0;
   let pausedUntil = 0;
+  const status = { ok: 0, fail: 0, lastError: null, lastErrorAt: 0, lastOkAt: 0 };
   return {
     dir,
+    status,
     // Devuelve la ruta pública del mp3 o null si no se pudo (el show sigue sin voz).
     say(text) {
       const name = `${createHash("sha256").update(`${VOICE}|${text}`).digest("hex").slice(0, 24)}.mp3`;
@@ -193,11 +195,13 @@ export function createVoice({ dir, log = console, synth = synthesize }) {
           mkdirSync(dir, { recursive: true });
           writeFileSync(path, mp3);
           failures = 0;
+          status.ok++; status.lastOkAt = Date.now();
           return `/api/dance/voice/${name}`;
         } catch (e) {
           // Tras 3 fallos seguidos se descansa 2 min (servicio caído o cambió): sin voz, sin trabar el show.
           if (++failures >= 3) { pausedUntil = Date.now() + 120_000; failures = 0; }
           log.warn("[dance] voz:", e.message);
+          status.fail++; status.lastError = e.message; status.lastErrorAt = Date.now();
           return null;
         }
       });

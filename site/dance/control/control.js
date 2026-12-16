@@ -261,7 +261,11 @@
       nCheck("join", "Anuncia a quien entra a la pista o a la fila"), nCheck("gifts", "Agradece los regalos (por persona, sin pedir más)"),
       nCheck("dj", "Anuncia al DJ nuevo"), nCheck("round", "Anuncia cada ronda"), nCheck("winner", "Anuncia al ganador"),
       nCheck("prompt", "Dice cómo jugar cuando toca el recordatorio"),
-      el("div", { class: "row" }, ui.nTest, btn("🔊 Probar voz", "btn--small", (b) => act(b, () => api("/api/mod/dance/action", { action: "say", text: ui.nTest.value.trim() }), "Sonará en la pantalla de audio"))),
+      el("div", { class: "row" }, ui.nTest, btn("🔊 Probar voz", "btn--small", (b) => act(b, async () => {
+        const r = await api("/api/mod/dance/action", { action: "say", text: ui.nTest.value.trim() });
+        if (r.ok) flash((r.screens?.audio || 0) + (r.screens?.all || 0) > 0 ? "Voz generada: suena en la pantalla de audio" : "Voz generada, pero NO hay pantalla de audio abierta: ábrela en LIVE Studio (o marca «Sonar desde esta página»)", (r.screens?.audio || 0) + (r.screens?.all || 0) > 0 ? "ok" : "warn");
+        return r;
+      }))),
       el("p", { class: "muted" }, "Nunca pide regalos ni likes: anuncia, celebra y agradece (así lo pide TikTok). Cambia los interruptores y toca Guardar."));
 
     const saveBtn = btn("💾 Guardar ajustes", "btn--go btn--big", (b) => act(b, () => saveSettings(), "Ajustes guardados"));
@@ -766,6 +770,13 @@
       item((sc.queue || 0) + (sc.all || 0) > 0, `Fila abierta (${sc.queue || 0})`, true),
       item((sc.alerts || 0) + (sc.all || 0) > 0, `Anuncios abiertos (${sc.alerts || 0})`, true),
       item(ready === 3, `${ready}/3 bailarines listos`, true),
+      (() => {
+        const v = s.voice || {};
+        if (v.off) return item(false, "Narrador apagado en el servidor (DANCE_VOICE=off)", true);
+        if (!s.settings.narrator?.enabled) return item(false, "Narrador apagado (Reglas → Narrador)", true);
+        if (v.lastErrorAt > (v.lastOkAt || 0)) return item(false, `Narrador con error: ${v.lastError} (${v.fail} fallos, ${v.ok} frases bien)`);
+        return item(true, `Narrador listo${v.ok ? ` · ${v.ok} frases generadas` : " (aún no ha hablado)"}`);
+      })(),
     );
     const bad = ui.checks.querySelectorAll(".is-bad").length;
     const warn = ui.checks.querySelectorAll(".is-warn").length;
