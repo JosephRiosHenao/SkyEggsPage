@@ -9,6 +9,7 @@
   document.body.classList.add(`ov--${view}`);
   if (params.get("bg") === "1") document.body.classList.add("ov--bg");
   const COLORS = ["pink", "blue", "orange"];
+  const HOW = ["🎮 Escribe tu nombre de jugador en el chat para bailar", "💃 Bailan 3 a la vez · los demás esperan en la fila", "🔥 El más apoyado baila adelante", "🏆 Gana la ronda y defiende tu racha"];
   const has = (v) => view === "all" || view === v;
   let state = null;
   let prev = null;
@@ -54,8 +55,8 @@
     T.groups = [0, 1, 2].map((i) => {
       const gift = el("span", { class: "grp__gift" });
       const donors = el("span", { class: "grp__donors" });
-      // En un desempate, el que va atrás también tiene su llamada: «¡Entra a la pelea!».
-      const chance = el("span", { class: "grp__chance" }, "¡ENTRA A LA PELEA!");
+      // En un desempate, el que va atrás no se apaga: «¡AÚN EN JUEGO!» (sin pedir nada).
+      const chance = el("span", { class: "grp__chance" }, "🔥 ¡AÚN EN JUEGO!");
       const g = el("div", { class: `grp grp--${COLORS[i]}` }, gift, donors, chance);
       Object.assign(g, { gift, donors, giftKey: "" });
       T.under.append(g);
@@ -64,7 +65,19 @@
     // Desempate: cartel junto a la ronda cuando 2 (o 3) van iguales con puntos.
     T.duel = el("div", { class: "top__duel" }, "⚔️ ¡DESEMPATE! ⚔️");
     T.round.append(T.duel);   // al lado del cartel de la ronda: no tapa la barra ni los nombres
-    T.root.append(T.round, T.names, T.bar, T.under, el("div", { class: "top__foot" }, T.timer, T.dj), T.flash);
+    // Cómo jugar: letrero fijo y discreto (sin sonido ni ventanas que saltan) que va rotando.
+    // TikTok castiga pedir interacción de forma mecánica y repetida; un letrero de reglas no lo es.
+    T.how = el("div", { class: "top__how" }, el("span", { class: "top__howtxt" }, HOW[0]));
+    T.root.append(T.round, T.names, T.bar, T.under, el("div", { class: "top__foot" }, T.timer, T.dj), params.get("how") === "0" ? null : T.how, T.flash);
+    let howN = 0;
+    setInterval(() => {
+      const txt = T.how.firstChild;
+      howN = (howN + 1) % HOW.length;
+      txt.animate([{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(-6px)" }], { duration: 250, fill: "forwards" }).finished.then(() => {
+        txt.textContent = HOW[howN];
+        txt.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "translateY(0)" }], { duration: 300, fill: "forwards" });
+      });
+    }, 6000);
     stage.append(T.root);
   }
 
@@ -104,7 +117,7 @@
       const grp = T.groups[i];
       seg.style.flexGrow = String(total > 0 ? 0.14 + 0.62 * (scores[i] / total) : 1 / 3);
       countTo(seg.score, scores[i]);
-      col.label.textContent = d ? short(d.display || d.name, 12) : "¡Escribe tu usuario!";
+      col.label.textContent = d ? short(d.display || d.name, 12) : "Puesto libre";
       col.title = d ? `${d.display} (@${d.name})` : "";
       if (d?.avatar) { col.img.src = d.avatar; col.img.hidden = false; } else col.img.hidden = true;
       col.streak.textContent = d?.champion ? `🔥x${d.champion}` : "";
@@ -119,7 +132,7 @@
       if (grp.giftKey !== gk) { grp.giftKey = gk; grp.gift.replaceChildren(giftImg(g, "grp__ico")); }
       renderDonors(grp, d?.top || [], i);
     });
-    // Desempate: los empatados laten enfrentados y el que va atrás invita a donarle para entrar.
+    // Desempate: los empatados laten enfrentados y el que va atrás sigue «en juego».
     const duel = isDuel(s);
     const maxS = Math.max(...scores);
     s.dancers.forEach((d, i) => {
@@ -188,7 +201,7 @@
     Q.list = el("ol", { class: "queue__list" });
     Q.more = el("p", { class: "queue__more" });
     Q.legend = el("div", { class: "queue__legend" });
-    Q.root.append(el("h2", { class: "queue__title" }, "FILA"), el("p", { class: "queue__how" }, "Escribe tu usuario de Roblox en el chat"), Q.legend, Q.list, Q.more);
+    Q.root.append(el("h2", { class: "queue__title" }, "FILA"), el("p", { class: "queue__how" }, "Escribe tu nombre de jugador en el chat"), Q.legend, Q.list, Q.more);
     stage.append(Q.root);
   }
   const MAX_ROWS = Number(params.get("rows")) || 8;
@@ -306,7 +319,7 @@
         const champ = state?.champion;
         big([el("p", { class: "big__kicker" }, "💃 ¡A BAILAR! 🕺"), el("p", { class: "big__title" }, `RONDA ${e.n}`),
           e.trend ? el("p", { class: "big__trend" }, `🎵 ${e.trend}`) : null,
-          el("p", { class: "big__sub" }, champ && e.n > 1 ? `🔥 ${champ.name} defiende su racha x${champ.wins}. ¡Derróquenlo con regalos!` : "Dona a tu bailarín favorito para que baile adelante")], "big--round", 2600, () => play("round"));
+          el("p", { class: "big__sub" }, champ && e.n > 1 ? `🔥 ${champ.name} defiende su racha x${champ.wins}. ¿Quién lo derrocará?` : "¡Que empiece el baile!")], "big--round", 2600, () => play("round"));
         break;
       }
       case "winner":
@@ -321,7 +334,8 @@
             el("p", { class: "big__title" }, e.entry.display || e.entry.name),
             e.wins > 1 ? el("p", { class: "big__streak" }, `🔥 ¡${e.wins} RONDAS SEGUIDAS! 🔥`) : null,
             e.entry.top?.length ? el("div", { class: "big__donors" }, el("span", {}, "Gracias a:"), ...e.entry.top.map((d, i) => el("span", { class: "big__donor" }, avatar(d.avatar, d.nick, i === 0 ? "ava--gold" : ""), d.nick))) : null,
-            el("p", { class: "big__sub" }, `@${e.entry.name} · ¡Entra a SKY EGGS para recibir tu recompensa por ganar! 🥚`),
+            // El premio es por ganar la ronda (no por donar) y se reclama en el juego: así se invita a entrar.
+            state?.showPrize === false ? null : el("p", { class: "big__sub" }, `@${e.entry.name} · 🥚 Su premio lo espera en Huevos del Cielo`),
           ], "big--win", 7000, () => { play("winner"); if (A.root) confetti(A.root); });
         } else {
           // Empate: nadie gana (ni premio). Los empatados siguen solo si no hay nadie en la fila.
@@ -333,21 +347,19 @@
           ], "big--round", 4500, () => play("dethrone"));
         }
         break;
-      // Hace rato que nadie escribe su usuario: cartel grande para que se animen.
+      // Recordatorio de cómo jugar (poco frecuente, sin sonido y sin pedir regalos ni likes).
       case "prompt": {
         const v = PROMPTS[promptN++ % PROMPTS.length];
-        big([el("p", { class: "big__kicker" }, v[0]), el("p", { class: "big__title big__title--sm" }, "✍️ ESCRIBE TU USUARIO DE ROBLOX"),
-          el("p", { class: "big__sub" }, v[1]), el("p", { class: "big__example" }, "Ejemplo: ", el("b", {}, "Electro2306"))], "big--prompt", 5000, () => play("front"));
-        toast([el("span", { class: "toast__txt" }, "✍️ Escribe tu usuario de Roblox en el chat para bailar")], "toast--join");
+        big([el("p", { class: "big__kicker" }, v[0]), el("p", { class: "big__title big__title--sm" }, "🎮 CÓMO ENTRAR A BAILAR"),
+          el("p", { class: "big__sub" }, v[1]), el("p", { class: "big__example" }, "Ejemplo: ", el("b", {}, "Electro2306"))], "big--prompt", 4500);
         break;
       }
       default:
     }
   }
   const PROMPTS = [
-    ["💃 ¿QUIERES BAILAR? 🕺", "Escríbelo solo en el chat y tu personaje sube al escenario"],
-    ["🎤 ¡TU PERSONAJE EN EL LIVE!", "Solo tu usuario en el chat, sin nada más"],
-    ["🏆 ¡GANA HUEVOS EN SKY EGGS!", "Escribe tu usuario, baila y que te apoyen con regalos"],
+    ["💃 ¿QUIERES BAILAR? 🕺", "Escribe tu nombre de jugador en el chat y tu personaje sube al escenario"],
+    ["🎤 ¡TU PERSONAJE EN EL LIVE!", "Solo tu nombre de jugador en el chat, sin nada más"],
   ];
   let promptN = 0;
 
@@ -364,7 +376,7 @@
     if (!prev) return;
     if (isDuel(s) && !isDuel(prev)) {
       const behind = s.dancers.some((d) => d && (d.score || 0) < Math.max(...s.dancers.map((x) => x?.score || 0)));
-      topFlash(behind ? "⚔️ ¡EMPATE! ¡DESEMPÁTALO… O METE AL TERCERO!" : "⚔️ ¡TRIPLE EMPATE! ¡DESEMPÁTALO!", "flash--duel");
+      topFlash(behind ? "⚔️ ¡EMPATE ARRIBA! ⚔️" : "⚔️ ¡TRIPLE EMPATE! ⚔️", "flash--duel");
       play("move");
     }
     const leadNow = s.dancers.findIndex((d) => d?.pose === "lead");
@@ -401,6 +413,7 @@
 
   // ==================== RELOJ ====================
   let clockOffset = 0;
+  let lastCue = null;
   let lastSec = -1;
   function tick() {
     if (state) {
@@ -442,6 +455,8 @@
       if (Q.root) renderQueue(s);
       diff(s);
       prev = s;
+      // Cambio de cámara importante (DJ nuevo, líder, ganador, giro): «whoosh» con el plano.
+      if (s.camCue?.id && s.camCue.id !== lastCue) { if (lastCue !== null && ["dj", "leader", "winner", "spin", "round"].includes(s.camCue.type)) play("whoosh"); lastCue = s.camCue.id; }
       if (music) music.update({ url: s.music.url, loopMs: s.music.loopMs, epoch: s.music.epoch, playing: s.music.playing, volume: s.music.volume, offsetMs: s.music.offsetMs, gain: s.music.gain ?? 1, preload: s.music.preload || [] });
       sfx?.setVolume(s.music.sfxVolume ?? 0.7);
       document.body.classList.toggle("is-off", s.phase === "off");

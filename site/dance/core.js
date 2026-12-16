@@ -366,6 +366,8 @@
       },
       dethrone() { const s = t0(); tone(110, s, 0.8, { type: "sine", gain: 0.5, slide: 0.4 }); noise(s, 0.5, { gain: 0.3, from: 120, to: 60 }); arp([79, 75, 72, 67], 0.1, { type: "sawtooth", gain: 0.08, dur: 0.3 }); },
       bad() { tone(160, t0(), 0.25, { type: "sawtooth", gain: 0.12, slide: 0.7 }); },
+      // Barrido de cámara: ruido que sube y baja de tono (acompaña los planos especiales).
+      whoosh() { const s = t0(); noise(s, 0.45, { gain: 0.16, from: 300, to: 4000, q: 1.2 }); noise(s + 0.2, 0.35, { gain: 0.08, from: 5000, to: 900, q: 1 }); },
     };
     return {
       play(name, ...args) { try { sounds[name]?.(...args); } catch {} },
