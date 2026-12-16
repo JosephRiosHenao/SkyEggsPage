@@ -83,6 +83,7 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
       gameIdle: show.idleNow(),
       screens: { ...screens },
       eulerKey: Boolean(cfg.dance?.eulerApiKey),
+      voice: voice ? { ...voice.status } : { off: true },
     };
   }
 
@@ -176,6 +177,15 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
     "POST /api/mod/dance/action": async (req) => {
       checkOrigin(req); requireAdmin(req);
       const b = await readJson(req, 2048);
+      // Probar voz: espera a la síntesis y devuelve el error real (para ver por qué no suena).
+      if (b?.action === "say") {
+        if (!voice) return { ok: false, error: "narrador apagado en el servidor (DANCE_VOICE=off)" };
+        const text = String(b.text || "").trim().slice(0, 160) || "Probando, probando. ¡Bienvenidos a la pista de baile!";
+        const url = await voice.say(text);
+        if (!url) return { ok: false, error: `no se pudo generar la voz: ${voice.status.lastError || "servicio en pausa, reintenta en 2 min"}` };
+        show.notify({ type: "say", url, text, volume: show.settings.narrator.volume });
+        return { ok: true, url, screens: { ...screens } };
+      }
       return await show.action(String(b?.action || ""), b || {});
     },
     "POST /api/mod/dance/connect": async (req) => {

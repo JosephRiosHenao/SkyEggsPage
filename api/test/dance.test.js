@@ -426,6 +426,10 @@ test("modo maniquí: sin fila, el ganador se queda y los otros dos salen; la ron
   assert.equal(show.state.phase, "waiting", "no empieza con puestos vacíos");
   await chat(show, "t3", "dani"); await chat(show, "t4", "eva"); ready(show); show.tick();
   assert.equal(show.state.phase, "round");
+  // Ronda sin donaciones en modo maniquí: salen los 3.
+  show.action("endRound"); adv(3000); show.tick();
+  assert.deepEqual(show.state.dancers, [null, null, null]);
+  await chat(show, "t5", "fito"); await chat(show, "t0b", "alice_1"); await chat(show, "t1b", "bob"); ready(show); show.tick();
   // Modo normal: sin fila se quedan todos.
   show.updateSettings({ vacateMode: "keep" });
   show.onGift({ tiktokId: "f", giftName: "GG", diamonds: 1, count: 2 });
