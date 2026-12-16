@@ -7,7 +7,7 @@ import { DanceShow } from "./dance.js";
 import { createTiktokLink } from "./danceTiktok.js";
 import { lookupUsername } from "./roblox.js";
 import { GiftCatalog, imageType } from "./danceGifts.js";
-import { createVoice, lineFor } from "./danceVoice.js";
+import { createVoice, lineFor, safeNick } from "./danceVoice.js";
 
 const AUDIO_TYPES = { "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/ogg": "ogg", "audio/wav": "wav", "audio/x-wav": "wav", "audio/webm": "webm", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "m4a" };
 const MIME = { mp3: "audio/mpeg", ogg: "audio/ogg", wav: "audio/wav", webm: "audio/webm", m4a: "audio/mp4" };
@@ -44,8 +44,36 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
     const url = await voice.say(text);
     if (url) show.notify({ type: "say", url, text, volume: n.volume });
   }
+  // Saludos: a cada persona UNA vez cada 6 h (aunque entre y salga del live), como mucho un saludo cada
+  // welcomeSeconds y con 1 o 2 nombres (los más recientes que esperan). Nombres con groserías o ilegibles: no.
+  const greeted = new Map();      // tiktokId → hora del saludo
+  const waiting = new Map();      // tiktokId → nombre listo para decir
+  let lastWelcome = 0;
+  const welcomeTimer = setInterval(() => {
+    const n = show.settings.narrator;
+    const now = Date.now();
+    if (!n.enabled || !n.welcome || !waiting.size || now - lastWelcome < n.welcomeSeconds * 1000) return;
+    const names = [...waiting.entries()].slice(-2);
+    waiting.clear();
+    for (const [id] of names) greeted.set(id, now);
+    lastWelcome = now;
+    narrate({ type: "welcome", names: names.map(([, name]) => name) });
+  }, 5000);
+  welcomeTimer.unref?.();
   show.on((kind, e) => {
     const n = show.settings.narrator;
+    if (kind === "member") {
+      const id = e.tt.id;
+      const at = greeted.get(id);
+      if (at && Date.now() - at < 6 * 3_600_000) return;
+      const name = safeNick(e.tt.nick);
+      if (!name) { greeted.set(id, Date.now()); return; }   // no se dice: tampoco se reintenta
+      waiting.delete(id);
+      waiting.set(id, name);
+      while (waiting.size > 20) waiting.delete(waiting.keys().next().value);
+      if (greeted.size > 20_000) greeted.clear();
+      return;
+    }
     // DJ nuevo (no el dueño por defecto).
     const dj = show.state.dj?.isDefault ? null : show.state.dj?.name || null;
     if (dj && dj !== lastDj && n.dj) narrate({ type: "dj", name: dj });
@@ -202,6 +230,7 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
       const b = await readJson(req, 2048);
       const who = { tiktokId: String(b?.tiktokId || "tester").slice(0, 40), nick: String(b?.nick || b?.tiktokId || "Tester").slice(0, 40), avatar: null };
       if (b?.type === "chat") return show.onChat({ ...who, text: String(b.text || "") });
+      if (b?.type === "member") { show.onMember(who); return { ok: true }; }
       if (b?.type === "gift") return show.onGift({ ...who, giftId: b.giftId || "", giftName: String(b.giftName || ""), diamonds: Number(b.diamonds) || 1, count: Number(b.count) || 1 });
       throw new HttpError(400, "bad_type");
     },

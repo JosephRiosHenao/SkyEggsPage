@@ -457,3 +457,15 @@ test("narrador: frases sin pedir regalos y firma Sec-MS-GEC v2 de Edge-TTS", asy
   assert.ok(lines.every((l) => l && !/dona|regala|manda|env[ií]a|like|s[ií]gue/i.test(l)), "nunca pide regalos ni likes");
   assert.match(lineFor({ type: "winner", entry: { name: "bob" }, wins: 3 }), /3 rondas/);
 });
+
+test("narrador: nombres de TikTok con groserías o ilegibles no se dicen; saludo con 1 o 2 nombres", async () => {
+  const { safeNick, lineFor } = await import("../src/danceVoice.js");
+  assert.equal(safeNick("pUt0_boss"), null);
+  assert.equal(safeNick("xX_Fuckboy_Xx"), null);
+  assert.equal(safeNick("💀💀"), null);
+  assert.equal(safeNick("StarGod ✨"), "StarGod");
+  assert.equal(safeNick("Analía"), "Analía");
+  assert.match(lineFor({ type: "welcome", names: ["Pochi", "StarGod"] }), /Pochi y StarGod/);
+  assert.equal(lineFor({ type: "welcome", names: [] }), null);
+  assert.doesNotMatch(lineFor({ type: "gifts", nick: "pUt0_boss", gift: "Rose", count: 1 }), /put/i);
+});

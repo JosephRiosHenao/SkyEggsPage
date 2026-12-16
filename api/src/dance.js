@@ -55,7 +55,7 @@ export const DEFAULTS = Object.freeze({
   // letrero fijo "Cómo jugar" de la barra.
   promptSeconds: 300,
   // Narrador (voz de Edge-TTS en la pantalla de audio): anuncia a los que entran, agradece regalos, etc.
-  narrator: { enabled: true, volume: 1, join: true, gifts: true, prompt: true, dj: true, winner: true, round: true },
+  narrator: { enabled: true, volume: 1, join: true, gifts: true, prompt: true, dj: true, winner: true, round: true, welcome: true, welcomeSeconds: 60 },
   volume: 0.8,
   sfxVolume: 0.7,         // efectos de sonido de las pantallas (regalos, anuncios…)
   syncOffsetMs: 0,       // ajuste fino de la música respecto al juego (+ = música más tarde)
@@ -158,7 +158,8 @@ export function cleanSettings(input, base = DEFAULTS) {
     narrator: (() => {
       const n = { ...DEFAULTS.narrator, ...(base.narrator || {}), ...(s.narrator || {}) };
       const out = { volume: Math.min(1.5, Math.max(0, Number(n.volume) || 0)) };
-      for (const k of ["enabled", "join", "gifts", "prompt", "dj", "winner", "round"]) out[k] = n[k] !== false;
+      for (const k of ["enabled", "join", "gifts", "prompt", "dj", "winner", "round", "welcome"]) out[k] = n[k] !== false;
+      out.welcomeSeconds = clampInt(n.welcomeSeconds, 20, 600, 60);
       return out;
     })(),
     queueMax: clampInt(s.queueMax ?? base.queueMax, 5, 500, DEFAULTS.queueMax),
@@ -544,6 +545,13 @@ export class DanceShow {
       byHour: q("SELECT CAST((at / 3600000) % 24 AS INTEGER) AS hourUtc, SUM(coins) AS coins, SUM(count) AS gifts FROM dance_gift_log WHERE fake = 0 AND at >= ? GROUP BY hourUtc ORDER BY hourUtc", since),
       sessions: q("SELECT id, started_at AS startedAt, ended_at AS endedAt, rounds, coins, gifts, joins, comments, peak_viewers AS peakViewers FROM dance_sessions WHERE started_at >= ? ORDER BY started_at DESC LIMIT 15", since),
     };
+  }
+
+  // Alguien entró al live (TikTok "member"): solo lo oye el narrador (no va al feed ni cambia el estado).
+  onMember({ tiktokId, nick }) {
+    const tt = { id: cleanText(String(tiktokId || ""), 40), nick: cleanText(nick, 40) };
+    if (!tt.id) return;
+    for (const fn of this.listeners) { try { fn("member", { type: "member", tt }); } catch {} }
   }
 
   // ---------- comentarios: registro de jugadores ----------

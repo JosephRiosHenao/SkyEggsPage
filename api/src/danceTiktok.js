@@ -58,6 +58,8 @@ export function createTiktokLink({ show, cfg, log = console, load = () => import
       const g = ev.gift || {};
       show.onGift({ ...userOf(ev.user), giftId: ev.giftId || g.id, giftName: g.name || ev.giftDetails?.giftName || "", diamonds: g.diamondCount ?? 0, count: n, image: g.image?.urlList?.[0] || null });
     });
+    // Entró alguien al live: el narrador lo saluda (con calma: ver danceRoutes).
+    c.on(WebcastEvent.MEMBER, (ev) => show.onMember(userOf(ev.user)));
     c.on(WebcastEvent.ROOM_USER, (ev) => show.setTiktok({ viewers: Number(ev.total || ev.totalUser) || 0 }));
     c.on(WebcastEvent.STREAM_END, () => { set("offline", "El live terminó"); schedule(); });
     c.on(ControlEvent.DISCONNECTED, () => { if (conn === c && !stopped) { set("offline", "Desconectado"); schedule(); } });
