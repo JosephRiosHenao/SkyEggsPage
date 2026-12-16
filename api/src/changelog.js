@@ -303,15 +303,34 @@ export async function receiveGameVersion(db, cfg, b, fetchImpl = fetch, log = co
   const notes = normalizeNotes(b.notes);
   // Mismas notas que otra publicación (otro place o republicación): se suma a esa entrada.
   // Sin notas: se junta con la genérica de la última media hora (varios places publicados a la vez).
+  // 2026-12-16 (pedido del dueño): todo cambio sale SIEMPRE en la web y en Discord, aunque se junten varios
+  // antes de publicar o se olvide cambiar el Id de ChangelogNotes.
   const existing = notes?.id
-    ? db.prepare("SELECT id FROM changelog WHERE track = 'game' AND notes_id = ?").get(notes.id)
+    ? db.prepare("SELECT id FROM changelog WHERE track = 'game' AND (notes_id = ? OR notes_id LIKE ?) ORDER BY id DESC LIMIT 1").get(notes.id, `${notes.id}#%`)
     : db.prepare("SELECT id FROM changelog WHERE track = 'game' AND generic = 1 AND created_at > ? ORDER BY id DESC LIMIT 1").get(now - 30 * 60_000);
   if (existing) {
     const e = getEntry(db, existing.id);
+    // Lo ya publicado bajo este Id (la entrada original y sus ampliaciones) no se repite.
+    const published = notes ? db.prepare("SELECT data FROM changelog WHERE track = 'game' AND (notes_id = ? OR notes_id LIKE ?)").all(notes.id, `${notes.id}#%`)
+      .map((r) => JSON.parse(r.data)) : [];
+    const fresh = notes ? newSections({ sections: published.flatMap((p) => p.sections || []) }, notes) : [];
+    if (fresh.length && e.servers.some((s) => s.key === placeId)) {
+      // El mismo place publica otra vez con el mismo Id pero con cambios nuevos: entrada nueva solo con lo nuevo.
+      const id = insertEntry(db, {
+        track: "game", version: nextVersion(db, "game", null, notes.bump || "minor"), notesId: `${notes.id}#v${version}`,
+        servers: [server], notes: { ...stripMeta(notes), sections: fresh }, generic: false, now,
+      });
+      log.info(`[changelog] juego: entrada ${id} con lo nuevo de ${notes.id} (place ${placeId} v${version})`);
+      const out = await announceEntry(db, cfg, id, fetchImpl, log);
+      return { ok: true, id, extended: true, discord: out.sent };
+    }
+    // Otro place con el mismo Id (o republicación sin cambios): se suma a la entrada, con sus ítems nuevos.
     const servers = e.servers.filter((s) => s.key !== placeId).concat(server);
-    db.prepare("UPDATE changelog SET servers = ? WHERE id = ?").run(JSON.stringify(servers), e.id);
-    if (e.discordMessage) await postChangelog(db, cfg, e.id, fetchImpl, log);
-    return { ok: true, id: e.id, merged: true };
+    const data = fresh.length ? { ...e.notes, sections: mergeSections(e.notes.sections, fresh) } : e.notes;
+    db.prepare("UPDATE changelog SET servers = ?, data = ? WHERE id = ?").run(JSON.stringify(servers), JSON.stringify(data), e.id);
+    // Edita el mensaje si existe; si la entrada nunca se anunció, se anuncia ahora.
+    const out = e.discordMessage ? await postChangelog(db, cfg, e.id, fetchImpl, log) : await announceEntry(db, cfg, e.id, fetchImpl, log);
+    return { ok: true, id: e.id, merged: true, added: fresh.reduce((n, s) => n + s.items.length, 0), discord: out.sent };
   }
   const generic = !notes?.id;
   const id = insertEntry(db, {
@@ -319,8 +338,30 @@ export async function receiveGameVersion(db, cfg, b, fetchImpl = fetch, log = co
     notesId: generic ? null : notes.id, servers: [server], notes: generic ? GENERIC : stripMeta(notes), generic, now,
   });
   log.info(`[changelog] juego: entrada ${id} (place ${placeId} v${version}${generic ? ", sin notas" : ""})`);
-  const out = generic ? { sent: false, reason: "generic" } : await announceEntry(db, cfg, id, fetchImpl, log);
+  // También las genéricas: ninguna publicación queda sin anunciar (el Admin puede completarla después).
+  const out = await announceEntry(db, cfg, id, fetchImpl, log);
   return { ok: true, id, generic, discord: out.sent };
+}
+
+// Ítems de `incoming` que no están en `stored` (por texto en inglés o en español).
+const itemKeys = (it) => [(it.en || "").trim().toLowerCase(), (it.es || "").trim().toLowerCase()].filter(Boolean);
+export function newSections(stored, incoming) {
+  const have = new Set();
+  for (const s of stored?.sections || []) for (const it of s.items) itemKeys(it).forEach((k) => have.add(k));
+  const out = [];
+  for (const s of incoming?.sections || []) {
+    const items = s.items.filter((it) => !itemKeys(it).some((k) => have.has(k)));
+    if (items.length) out.push({ key: s.key, items });
+  }
+  return out;
+}
+function mergeSections(a = [], b = []) {
+  const out = a.map((s) => ({ key: s.key, items: [...s.items] }));
+  for (const s of b) {
+    const t = out.find((x) => x.key === s.key);
+    if (t) t.items.push(...s.items); else out.push({ key: s.key, items: [...s.items] });
+  }
+  return SECTIONS.map((d) => out.find((s) => s.key === d.key)).filter(Boolean).map((s) => ({ key: s.key, items: s.items.slice(0, 25) }));
 }
 
 // ---------- Web: PR fusionados ----------
@@ -333,10 +374,18 @@ export function notesFromPr(pr) {
     try { const n = normalizeNotes(JSON.parse(m[1])); if (n && n.title.es !== "Título corto para jugadores") return n; } catch { /* JSON roto */ }
   }
   const text = body.replace(/<!--[\s\S]*?-->/g, "");
-  const items = text.split("\n").map((l) => /^\s*[-*]\s+(.+)/.exec(l)?.[1]).filter(Boolean)
+  let items = text.split("\n").map((l) => /^\s*[-*]\s+(.+)/.exec(l)?.[1]).filter(Boolean)
     .map((l) => l.replace(/\*\*|`/g, "").trim()).filter((l) => l.length > 3).slice(0, 12);
   const summary = text.split(/\n\s*\n/).map((p) => p.trim()).find((p) => p && !/^[#>|-]/.test(p) && !/^\s*[-*]\s/.test(p) && !p.startsWith("🤖"));
-  return normalizeNotes({ title: String(pr.title || "").slice(0, 120), summary: summary ? summary.replace(/\*\*|`/g, "") : "", improved: items });
+  // 2026-12-16: sin viñetas (o cuerpo vacío) se usan los commits del PR (los manda deploy.yml), para que la
+  // entrada nunca quede vacía; un título que es el nombre de la rama ("Feat/dance zone v2") pasa a ser el
+  // primer commit.
+  const commits = [...new Set((Array.isArray(pr.commits) ? pr.commits : []).map((c) => clean(String(c).split("\n")[0], 300))
+    .filter((c) => c.length > 3 && !/^merge\b/i.test(c)))];
+  if (!items.length) items = commits.slice(0, 12);
+  let title = String(pr.title || "").slice(0, 120);
+  if (/^(feat|fix|chore|docs|refactor)\/\S/i.test(title.replace(/\s+/g, "-")) && commits.length) title = commits[0].slice(0, 120);
+  return normalizeNotes({ title, summary: summary ? summary.replace(/\*\*|`/g, "") : "", improved: items });
 }
 
 export async function receiveWebRelease(db, cfg, b, fetchImpl = fetch, log = console, now = Date.now()) {
@@ -399,4 +448,47 @@ export async function editChangelog(db, cfg, b, fetchImpl = fetch, log = console
     discord = after.discordMessage ? await postChangelog(db, cfg, e.id, fetchImpl, log) : await announceEntry(db, cfg, e.id, fetchImpl, log);
   }
   return { ok: true, entry: getEntry(db, e.id), discord };
+}
+
+// ---------- Correcciones de entradas ya publicadas (changelog-fixes.json, 2026-12-16) ----------
+// Cada corrección se aplica UNA vez al arrancar la API (clave `changelog_fix:<key>` en settings):
+//   { key, notesId, notes }                                  reemplaza las notas de esa entrada
+//   { key, genericPlace, genericVersion, mergeInto }         pasa el servidor de una entrada genérica a la
+//                                                            entrada con notes_id = mergeInto y oculta la genérica
+// Las entradas corregidas entran en la cola de Discord: se edita su mensaje o, si nunca salió, se publica.
+export function applyChangelogFixes(db, data, now = Date.now()) {
+  let applied = 0;
+  for (const f of data?.fixes || []) {
+    const name = clean(String(f?.key || ""), 80);
+    if (!name || db.prepare("SELECT 1 FROM settings WHERE key = ?").get(`changelog_fix:${name}`)) continue;
+    let ok = false;
+    if (f.notesId && f.notes) {
+      const row = db.prepare("SELECT id FROM changelog WHERE notes_id = ? ORDER BY id DESC LIMIT 1").get(String(f.notesId));
+      const n = normalizeNotes(f.notes);
+      if (row && n) {
+        db.prepare("UPDATE changelog SET data = ?, generic = 0, hidden = 0, pending_post = 1 WHERE id = ?").run(JSON.stringify(stripMeta(n)), row.id);
+        ok = true;
+      }
+    } else if (f.genericPlace && f.mergeInto) {
+      const place = String(f.genericPlace), ver = String(f.genericVersion || "");
+      const target = db.prepare("SELECT id FROM changelog WHERE track = 'game' AND notes_id = ? ORDER BY id DESC LIMIT 1").get(String(f.mergeInto));
+      const gen = db.prepare("SELECT * FROM changelog WHERE track = 'game' AND generic = 1").all().map(rowToEntry)
+        .find((e) => e.servers.some((s) => s.key === place && (!ver || s.version === ver)));
+      if (target && gen) {
+        const t = getEntry(db, target.id);
+        const moved = gen.servers.filter((s) => s.key === place);
+        const servers = t.servers.filter((s) => s.key !== place).concat(moved);
+        db.prepare("UPDATE changelog SET servers = ?, pending_post = 1 WHERE id = ?").run(JSON.stringify(servers), t.id);
+        const rest = gen.servers.filter((s) => s.key !== place);
+        if (rest.length) db.prepare("UPDATE changelog SET servers = ? WHERE id = ?").run(JSON.stringify(rest), gen.id);
+        else db.prepare("UPDATE changelog SET hidden = 1, pending_post = 0 WHERE id = ?").run(gen.id);
+        ok = true;
+      }
+    }
+    if (ok) {
+      db.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, '1', 'sistema', ?)").run(`changelog_fix:${name}`, now);
+      applied++;
+    }
+  }
+  return { applied };
 }

@@ -26,7 +26,7 @@ import { postReview, resolveReview, handleReviewButton, sweepReviews } from "./r
 import { announceVideo, refreshVideoMessage, handleVideoButton, resendVideo } from "./videos.js";
 import { receiveEggAlert, updateEggAlert, handleEggButton, expireOldAlerts, refreshEggMessage, resendEggAlert } from "./eggAlerts.js";
 import { receivePortalNotice, closePortalMessage } from "./eventPortal.js";
-import { receiveGameVersion, receiveWebRelease, listChangelog, handleChangelogButton, editChangelog, resendChangelog, postChangelog, importHistory, drainChangelogQueue, queueLength } from "./changelog.js";
+import { receiveGameVersion, receiveWebRelease, listChangelog, handleChangelogButton, editChangelog, resendChangelog, postChangelog, importHistory, applyChangelogFixes, drainChangelogQueue, queueLength } from "./changelog.js";
 import { saveCatalog, catalog, assetImage, syncAssets, assetStatus } from "./assets.js";
 import * as R from "./reports.js";
 import { createInvite, listInvites, revokeInvite, peekInvite, acceptInvite, canInvite } from "./invites.js";
@@ -194,6 +194,11 @@ export function startLifecycle({ db, cfg, fetchImpl = fetch, log = console }) {
     const out = importHistory(db, JSON.parse(readFileSync(new URL("./changelog-history.json", import.meta.url), "utf8")));
     if (out.inserted) log.info(`[changelog] historial: ${out.inserted} entrada(s) nueva(s) en cola`);
   } catch (e) { log.warn(`[changelog] historial: ${e.message}`); }
+  // Correcciones de entradas ya publicadas (una vez cada una); quedan en la cola para editar/publicar en Discord.
+  try {
+    const out = applyChangelogFixes(db, JSON.parse(readFileSync(new URL("./changelog-fixes.json", import.meta.url), "utf8")));
+    if (out.applied) log.info(`[changelog] correcciones: ${out.applied} aplicada(s)`);
+  } catch (e) { log.warn(`[changelog] correcciones: ${e.message}`); }
   let draining = false;
   const changelogTimer = setInterval(async () => {
     if (draining) return;

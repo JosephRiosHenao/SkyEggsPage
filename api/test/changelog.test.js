@@ -72,17 +72,19 @@ test("juego: base silenciosa, versión nueva con notas se anuncia y otro place s
   assert.equal((await receiveGameVersion(db, cfg(), { placeId: 77372347150746, placeVersion: 9999, studio: true }, d.fetchImpl, silent)).skipped, "studio");
 });
 
-test("juego: republicar sin notas nuevas deja una entrada genérica solo en la web; el Admin la completa y anuncia", async () => {
+test("juego: sin notas nuevas queda una entrada genérica que también se anuncia; el Admin la completa y se edita", async () => {
   const db = freshDb(), d = fakeDiscord();
   await receiveGameVersion(db, cfg(), { placeId: 77372347150746, placeVersion: 10 }, d.fetchImpl, silent);
   const r = await receiveGameVersion(db, cfg(), { placeId: 77372347150746, placeVersion: 11, notes: { Id: "", Title: "x" } }, d.fetchImpl, silent);
   assert.equal(r.generic, true);
-  assert.equal(d.calls.length, 0);
+  assert.equal(r.discord, true);
+  assert.equal(d.calls.filter((c) => c.method === "POST").length, 1);
   assert.equal(getEntry(db, r.id).version, "1.0.1");
   const e = await editChangelog(db, cfg(), { id: r.id, notes: NOTES, announce: true }, d.fetchImpl, silent);
   assert.equal(e.ok, true);
   assert.equal(e.entry.generic, false);
   assert.equal(e.discord.sent, true);
+  assert.ok(d.calls.some((c) => c.method === "PATCH"));
   // Ocultar borra el mensaje y la saca de la lista pública.
   await editChangelog(db, cfg(), { id: r.id, hidden: true }, d.fetchImpl, silent);
   assert.ok(d.calls.some((c) => c.method === "DELETE"));
@@ -164,4 +166,74 @@ test("historial: se importa una vez, ordena por fecha, siembra los places y Disc
   const w = await receiveWebRelease(db, cfg(), { sha: "s28", prs: [{ number: 27, title: "x", body: "", merged_at: "2026-12-11T18:00:00Z" }, { number: 28, title: "Changelog", body: "", merged_at: "2026-12-12T18:00:00Z", head_ref: "feat/changelog" }] }, d.fetchImpl, silent);
   assert.deepEqual(w.created.map((c) => c.pr), [28]);
   assert.equal(getEntry(db, w.created[0].id).version, "1.7.0");
+});
+
+test("juego: mismo Id con cambios nuevos en el mismo place crea una entrada nueva solo con lo nuevo y la anuncia", async () => {
+  const db = freshDb(), d = fakeDiscord();
+  await receiveGameVersion(db, cfg(), { placeId: 77372347150746, placeVersion: 20 }, d.fetchImpl, silent);
+  const a = await receiveGameVersion(db, cfg(), { placeId: 77372347150746, placeVersion: 21, notes: NOTES }, d.fetchImpl, silent);
+  const more = { ...NOTES, New: [...NOTES.New, { en: "13 new eggs", es: "13 huevos nuevos" }] };
+  const b = await receiveGameVersion(db, cfg(), { placeId: 77372347150746, placeVersion: 22, notes: more }, d.fetchImpl, silent);
+  assert.equal(b.extended, true);
+  assert.notEqual(b.id, a.id);
+  assert.equal(b.discord, true);
+  const e = getEntry(db, b.id);
+  assert.deepEqual(e.notes.sections.map((s) => s.items.map((i) => i.en)), [["13 new eggs"]]);
+  // Sin cambios nuevos (republicar igual): se suma a la última entrada, no crea otra.
+  const c = await receiveGameVersion(db, cfg(), { placeId: 77372347150746, placeVersion: 23, notes: more }, d.fetchImpl, silent);
+  assert.equal(c.merged, true);
+  assert.equal(c.id, b.id);
+});
+
+test("juego: otro place con el mismo Id suma sus ítems nuevos a la entrada y edita el mensaje", async () => {
+  const db = freshDb(), d = fakeDiscord();
+  await receiveGameVersion(db, cfg(), { placeId: 77372347150746, placeVersion: 30 }, d.fetchImpl, silent);
+  await receiveGameVersion(db, cfg(), { placeId: 133190285552303, placeVersion: 300 }, d.fetchImpl, silent);
+  const a = await receiveGameVersion(db, cfg(), { placeId: 77372347150746, placeVersion: 31, notes: NOTES }, d.fetchImpl, silent);
+  const plaza = { Id: NOTES.Id, Title: NOTES.Title, New: [{ en: "New pets in the Plaza", es: "Mascotas nuevas en la Plaza" }] };
+  const b = await receiveGameVersion(db, cfg(), { placeId: 133190285552303, placeVersion: 301, notes: plaza }, d.fetchImpl, silent);
+  assert.equal(b.merged, true);
+  assert.equal(b.id, a.id);
+  assert.equal(b.added, 1);
+  const e = getEntry(db, a.id);
+  assert.equal(e.servers.length, 2);
+  assert.ok(e.notes.sections.find((s) => s.key === "new").items.some((i) => i.en === "New pets in the Plaza"));
+  assert.ok(d.calls.some((c) => c.method === "PATCH"));
+});
+
+test("PR sin viñetas ni bloque: usa sus commits y cambia el título que es el nombre de la rama", () => {
+  const n = notesFromPr({ title: "Feat/dance zone v2", body: "", commits: ["Dance Zone: aviso anti-AFK", "Merge branch 'main'", "Dance Zone: ajustes del primer live"] });
+  assert.equal(n.title.es, "Dance Zone: aviso anti-AFK");
+  assert.deepEqual(n.sections[0].items.map((i) => i.es), ["Dance Zone: aviso anti-AFK", "Dance Zone: ajustes del primer live"]);
+});
+
+test("correcciones: se aplican una vez, completan notas y juntan genéricas en su entrada", async () => {
+  const { applyChangelogFixes } = await import("../src/changelog.js");
+  const db = freshDb(), d = fakeDiscord();
+  await receiveGameVersion(db, cfg(), { placeId: 77372347150746, placeVersion: 40 }, d.fetchImpl, silent);
+  await receiveGameVersion(db, cfg(), { placeId: 76115974028314, placeVersion: 230 }, d.fetchImpl, silent);
+  const main = await receiveGameVersion(db, cfg(), { placeId: 77372347150746, placeVersion: 41, notes: NOTES }, d.fetchImpl, silent);
+  const gen = await receiveGameVersion(db, cfg(), { placeId: 76115974028314, placeVersion: 234, notes: null }, d.fetchImpl, silent, Date.now() + 3_600_000);
+  assert.equal(gen.generic, true);
+  const data = { fixes: [
+    { key: "k1", genericPlace: "76115974028314", genericVersion: "v234", mergeInto: NOTES.Id },
+    { key: "k2", notesId: NOTES.Id, notes: { ...NOTES, Title: { en: "Fixed title", es: "Título corregido" } } },
+  ] };
+  assert.equal(applyChangelogFixes(db, data).applied, 2);
+  assert.equal(applyChangelogFixes(db, data).applied, 0);
+  const e = getEntry(db, main.id);
+  assert.equal(e.notes.title.es, "Título corregido");
+  assert.ok(e.servers.some((s) => s.key === "76115974028314" && s.version === "v234"));
+  assert.equal(getEntry(db, gen.id).hidden, true);
+});
+
+test("changelog-fixes.json es válido", async () => {
+  const { readFileSync } = await import("node:fs");
+  const data = JSON.parse(readFileSync(new URL("../src/changelog-fixes.json", import.meta.url), "utf8"));
+  const { normalizeNotes } = await import("../src/changelog.js");
+  for (const f of data.fixes) {
+    assert.ok(f.key);
+    if (f.notes) assert.ok(normalizeNotes(f.notes)?.sections.length, f.key);
+    else assert.ok(f.genericPlace && f.mergeInto, f.key);
+  }
 });
