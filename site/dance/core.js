@@ -469,7 +469,24 @@
     }
     return {
       say(url, volume) { if (queue.length < 4) queue.push({ url, volume }); next(); },
-      unlock() { return output().ctx.resume(); },
+      // Activa la salida y confirma que Chrome la aceptó (si no, devuelve el error en vez de callarse).
+      async unlock() {
+        const o = output();
+        if (sinkId && o.ctx.setSinkId) {
+          try { await o.ctx.setSinkId(sinkId); } catch (e) { return { ok: false, error: e.message || String(e) }; }
+          if (o.ctx.sinkId !== sinkId) return { ok: false, error: "Chrome no cambió la salida" };
+        } else if (sinkId) return { ok: false, error: "Este navegador no permite elegir la salida (usa Chrome 110 o más nuevo)" };
+        await o.ctx.resume();
+        return { ok: true };
+      },
+      // Tono corto de prueba por la salida elegida (para ver moverse el micrófono en LIVE Studio).
+      beep() {
+        const { ctx, input } = output();
+        const osc = ctx.createOscillator(); const g = ctx.createGain();
+        osc.frequency.value = 660; g.gain.setValueAtTime(0.0001, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.4, ctx.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.6);
+        osc.connect(g).connect(input); osc.start(); osc.stop(ctx.currentTime + 0.65);
+      },
     };
   }
 

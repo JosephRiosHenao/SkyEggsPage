@@ -414,23 +414,30 @@
     const pick = el("select", { class: "vsel" });
     const status = el("p", { class: "vstatus" }, "Elige la salida y toca «Activar».");
     const start = el("button", { class: "unlock vbtn", type: "button" }, "🎙️ Activar voz");
+    const test = el("button", { class: "unlock vbtn", type: "button", hidden: true }, "🔔 Probar tono por esta salida");
+    test.addEventListener("click", () => voice?.beep());
     const box = el("div", { class: "vbox" }, el("h1", {}, "🎙️ Voz del narrador"),
       el("p", {}, "Deja esta pestaña abierta en Chrome. La voz sale por el dispositivo elegido y no por la pantalla de audio de LIVE Studio."),
-      pick, start, status);
+      pick, start, test, status);
     stage.append(box);
     async function listDevices() {
       // Chrome solo da los nombres de los dispositivos con permiso de micrófono (no se graba nada).
       try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach((t) => t.stop()); } catch {}
-      const outs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audiooutput");
+      const outs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audiooutput" && d.deviceId);
+      if (!outs.some((d) => d.label)) status.textContent = "⚠️ Chrome no dio permiso de micrófono: sin él no se ven las salidas. Toca el candado de la barra de direcciones → Micrófono → Permitir, y recarga.";
       pick.replaceChildren(...outs.map((d) => el("option", { value: d.deviceId, selected: d.deviceId === saved }, d.label || "Salida sin nombre")));
       if (!outs.some((d) => d.deviceId === saved)) { const cable = outs.find((d) => /cable input|vb-audio|virtual/i.test(d.label)); if (cable) pick.value = cable.deviceId; }
     }
     start.addEventListener("click", async () => {
       try { localStorage.setItem(KEY, pick.value); } catch {}
+      if (!pick.value) { status.textContent = "⚠️ Elige una salida (si no hay, da permiso de micrófono y recarga)."; return; }
       voice = voicePlayer(null, { sinkId: pick.value });
-      await voice.unlock();
-      status.textContent = `✅ Activa: la voz sale por «${pick.selectedOptions[0]?.textContent || "salida"}». Prueba con «🔊 Probar voz» en el control.`;
+      const r = await voice.unlock();
+      if (!r.ok) { status.textContent = `❌ No se pudo usar esa salida: ${r.error}`; voice = null; return; }
+      status.textContent = `✅ Activa: la voz sale por «${pick.selectedOptions[0]?.textContent || "salida"}». Toca «Probar tono» y mira si se mueve el micrófono en LIVE Studio.`;
       start.hidden = true;
+      test.hidden = false;
+      voice.beep();
     });
     listDevices();
   }
