@@ -42,7 +42,8 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
     if (!text) return;
     recentSays.push(now);
     const url = await voice.say(text);
-    if (url) show.notify({ type: "say", url, text, volume: n.volume });
+    // external: hay una pantalla «voz» abierta (Chrome con salida propia): la de audio no la repite.
+    if (url) show.notify({ type: "say", url, text, volume: n.volume, external: (screens.voice || 0) > 0 });
   }
   // Saludos: a cada persona UNA vez cada 6 h (aunque entre y salga del live), como mucho un saludo cada
   // welcomeSeconds y con 1 o 2 nombres (los más recientes que esperan). Nombres con groserías o ilegibles: no.
@@ -211,7 +212,7 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
         const text = String(b.text || "").trim().slice(0, 160) || "Probando, probando. ¡Bienvenidos a la pista de baile!";
         const url = await voice.say(text);
         if (!url) return { ok: false, error: `no se pudo generar la voz: ${voice.status.lastError || "servicio en pausa, reintenta en 2 min"}` };
-        show.notify({ type: "say", url, text, volume: show.settings.narrator.volume });
+        show.notify({ type: "say", url, text, volume: show.settings.narrator.volume, external: (screens.voice || 0) > 0 });
         return { ok: true, url, screens: { ...screens } };
       }
       return await show.action(String(b?.action || ""), b || {});

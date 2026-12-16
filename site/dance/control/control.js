@@ -819,6 +819,7 @@
       ["alerts", "Anuncios grandes + confeti (pantalla completa)", "1080 × 1920"],
       ["feed", "Regalos y entradas en vivo (abajo)", "1080 × 600"],
       ["audio", "Música + efectos de sonido (invisible, actívale el audio)", "300 × 100"],
+      ["voice", "🎙️ Voz del narrador por otra salida (ábrela en Chrome, NO en LIVE Studio; elige «CABLE Input»)", "pestaña de Chrome"],
     ];
     if (ui.links.dataset.key !== s.settings.overlayKey) {
       ui.links.dataset.key = s.settings.overlayKey;
