@@ -109,6 +109,9 @@
       rt.textContent = txt;
       T.round.animate([{ transform: "scale(1.25)" }, { transform: "scale(1)" }], { duration: 380, easing: "cubic-bezier(.2,.9,.25,1.4)" });
     }
+    // Antes de la ronda (esperando, off) solo queda el letrero: sin barra ni nombres, para que nadie
+    // mande regalos creyendo que ya suman.
+    T.root.classList.toggle("is-idle", !["round", "paused", "result"].includes(s.phase));
     const scores = s.dancers.map((d) => d?.score || 0);
     const total = scores.reduce((a, b) => a + b, 0);
     s.dancers.forEach((d, i) => {
@@ -483,13 +486,11 @@
       }
       if (T.timer) {
         T.timer.textContent = fmtTime(ms);
-        T.timer.classList.toggle("is-hurry", state.phase === "round" && sec <= 10);
       }
       if (state.phase === "round" && sec !== lastSec && lastSec !== -1) {
         if (sec <= 10 && sec > 0) {
           play("countdown", sec);
-          if (T.timer) T.timer.animate([{ transform: "scale(1.5) rotate(-4deg)" }, { transform: "scale(1)" }], { duration: 380, easing: "cubic-bezier(.2,.9,.3,1.4)" });
-          if (sec === 10) topFlash("¡ÚLTIMOS 10 SEGUNDOS!", "flash--hurry");
+          // La cuenta grande la muestra la pantalla de anuncios (countFx); la barra no repite otra.
           countFx(sec);
         } else if (sec === 0) { play("buzzer"); countFx(0); }
       }

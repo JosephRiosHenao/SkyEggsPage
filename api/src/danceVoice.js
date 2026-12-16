@@ -250,29 +250,45 @@ export function lineFor(e) {
   switch (e.type) {
     case "join": {
       const n = spoken(e.entry?.display || e.entry?.name);
-      if (e.where === "dancer") return pick([`¡${n} entra a la pista de baile!`, `¡Atención! ¡${n} sube al escenario!`, `¡Llegó ${n} a la pista! ¡Que empiece el show!`, `¡Bienvenido a la pista, ${n}!`]);
-      return pick([`¡${n} ya está en la fila!`, `${n}, estás en la fila, número ${e.position}.`, `¡Bienvenido, ${n}! Ya tienes tu turno en la fila.`]);
+      if (e.where === "dancer") return pick([`¡${n} entra a la pista de baile!`, `¡Atención! ¡${n} sube al escenario!`, `¡Llegó ${n} a la pista! ¡Que empiece el show!`, `¡Bienvenido a la pista, ${n}!`,
+        `¡Abran paso, que llega ${n}!`, `¡${n} pisa la pista! ¡A ver esos pasos!`, `¡Y ahora, directo a la pista… ${n}!`, `¡${n} está listo para bailar!`, `¡Fuerte ese aplauso para ${n}!`, `¡Entra ${n}! ¡Esto se pone bueno!`]);
+      return pick([`¡${n} ya está en la fila!`, `${n}, estás en la fila, número ${e.position}.`, `¡Bienvenido, ${n}! Ya tienes tu turno en la fila.`,
+        `¡Anotado, ${n}! Vas en el puesto ${e.position}.`, `¡Listo, ${n}! Prepárate, que pronto te toca.`, `${n} se une a la fila. ¡Ve calentando!`, `¡Perfecto, ${n}! Ya estás en la lista para bailar.`]);
     }
     case "gifts": {
       const n = safeNick(e.nick);
       const what = e.count > 1 ? `${e.count} ${e.gift}` : `${e.gift}`;
-      if (!n) return pick([`¡Muchas gracias por ${what}!`, "¡Gracias por el apoyo!"]);
-      return pick([`¡Gracias, ${n}, por ${what}!`, `¡Muchas gracias, ${n}! ¡Qué detallazo!`, `¡${n}, gracias por el apoyo!`, `¡Gracias por ${what}, ${n}!`]);
+      if (!n) return pick([`¡Muchas gracias por ${what}!`, "¡Gracias por el apoyo!", "¡Mil gracias!", `¡Qué buena onda, gracias por ${what}!`]);
+      return pick([`¡Gracias, ${n}, por ${what}!`, `¡Muchas gracias, ${n}! ¡Qué detallazo!`, `¡${n}, gracias por el apoyo!`, `¡Gracias por ${what}, ${n}!`,
+        `¡Mil gracias, ${n}!`, `¡${n}, eres lo máximo, gracias!`, `¡Qué buena onda, ${n}! ¡Gracias!`, `¡Se agradece, ${n}!`]);
     }
     // Saludo a quien entra al live (uno o dos nombres ya filtrados).
     case "welcome": {
       const [a, b] = e.names || [];
       if (!a) return null;
-      if (b) return pick([`¡Bienvenidos al live, ${a} y ${b}!`, `¡Hola, ${a} y ${b}! Bienvenidos a la pista de baile.`]);
-      return pick([`¡Bienvenido al live, ${a}!`, `¡Hola, ${a}! Bienvenido a la pista de baile.`, `¡Qué tal, ${a}! Bienvenido.`]);
+      if (b) return pick([`¡Bienvenidos al live, ${a} y ${b}!`, `¡Hola, ${a} y ${b}! Bienvenidos a la pista de baile.`, `¡Qué gusto verlos, ${a} y ${b}!`, `¡Llegaron ${a} y ${b}! ¡Bienvenidos!`]);
+      return pick([`¡Bienvenido al live, ${a}!`, `¡Hola, ${a}! Bienvenido a la pista de baile.`, `¡Qué tal, ${a}! Bienvenido.`, `¡Hola, hola, ${a}!`, `¡${a} llegó al live! ¡Bienvenido!`, `¡Qué gusto verte, ${a}!`]);
     }
+    // Recordatorio: cómo escribir bien el usuario (sin pedir regalos ni likes).
     case "prompt":
-      return pick(["¿Quieres bailar en la pista? Escribe tu nombre de usuario en el chat.", "Si quieres que tu personaje salga bailando, escribe tu usuario en el chat.", "¿Quién más quiere bailar? Solo escribe tu nombre de usuario en el chat."]);
-    case "dj": return `¡Tenemos nuevo DJ! ¡${spoken(e.name)} toma la cabina!`;
-    case "round_start": return e.n > 1 ? pick([`¡Ronda ${e.n}! ¡A bailar!`, `¡Empieza la ronda ${e.n}!`]) : pick(["¡Empieza la ronda! ¡A bailar!", "¡Que empiece la batalla de baile!"]);
-    case "winner":
-      if (e.entry) return e.wins > 1 ? `¡${spoken(e.entry.display || e.entry.name)} gana otra vez! ¡Lleva ${e.wins} rondas seguidas!` : pick([`¡${spoken(e.entry.display || e.entry.name)} gana la ronda!`, `¡Y el ganador es… ${spoken(e.entry.display || e.entry.name)}!`]);
-      return e.points > 0 ? "¡Empate! ¡Qué ronda tan reñida!" : null;
+      return pick(["¿Quieres bailar en la pista? Escribe tu nombre de usuario en el chat.", "Si quieres que tu personaje salga bailando, escribe tu usuario en el chat.", "¿Quién más quiere bailar? Solo escribe tu nombre de usuario en el chat.",
+        "Para entrar a bailar, escribe tu usuario de Roblox tal cual, sin espacios ni arroba.", "Ojo: es tu nombre de usuario, no tu nombre visible. Escríbelo en el chat y entras a la fila.",
+        "Escribe solo tu usuario en el chat, sin nada más, y tu personaje sale a bailar.", "¿No te agregó? Revisa que tu usuario esté bien escrito, letra por letra.",
+        "Tu usuario es el que aparece con arroba en tu perfil de Roblox. Escríbelo en el chat, sin la arroba.", "¡La pista está abierta! Escribe tu usuario y te sumamos a la fila."]);
+    case "dj": {
+      const n = spoken(e.name);
+      return pick([`¡Tenemos nuevo DJ! ¡${n} toma la cabina!`, `¡${n} es el nuevo DJ!`, `¡La música ahora la pone ${n}!`, `¡Cambio de DJ! ¡Adelante, ${n}!`, `¡${n} se adueña de la cabina!`]);
+    }
+    case "round_start": return e.n > 1 ? pick([`¡Ronda ${e.n}! ¡A bailar!`, `¡Empieza la ronda ${e.n}!`, `¡Ronda ${e.n}, a darlo todo!`, `¡Arranca la ronda ${e.n}! ¡Suban esa energía!`, `¡Ronda ${e.n}! ¡Que se mueva esa pista!`])
+      : pick(["¡Empieza la ronda! ¡A bailar!", "¡Que empiece la batalla de baile!", "¡Arrancamos! ¡A mover el esqueleto!", "¡Se abre la pista! ¡A bailar!", "¡Tres bailarines, una pista! ¡Comenzamos!"]);
+    case "winner": {
+      if (e.entry) {
+        const n = spoken(e.entry.display || e.entry.name);
+        if (e.wins > 1) return pick([`¡${n} gana otra vez! ¡Lleva ${e.wins} rondas seguidas!`, `¡Imparable! ¡${n} suma ${e.wins} victorias seguidas!`, `¡${n} no se deja! ¡Van ${e.wins} rondas ganadas!`, `¡Racha de ${e.wins} para ${n}! ¡Quién lo detiene!`]);
+        return pick([`¡${n} gana la ronda!`, `¡Y el ganador es… ${n}!`, `¡Felicidades, ${n}! ¡Ganaste la ronda!`, `¡Victoria para ${n}!`, `¡Qué manera de bailar, ${n}! ¡Ganaste!`, `¡${n} se lleva la ronda! ¡Bravo!`, `¡Enhorabuena, ${n}! ¡La pista es tuya!`]);
+      }
+      return e.points > 0 ? pick(["¡Empate! ¡Qué ronda tan reñida!", "¡Empate total! ¡Nadie se dejó ganar!", "¡Quedaron iguales! ¡Qué batalla!", "¡Empate! ¡Estuvo durísimo!"]) : null;
+    }
     case "narrate": return e.text;
     default: return null;
   }
