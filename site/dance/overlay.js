@@ -226,7 +226,7 @@
     if (Q.legend.dataset.key !== lk) {
       Q.legend.dataset.key = lk;
       Q.legend.replaceChildren(
-        el("span", { class: "chip chip--green" }, giftImg(s.gifts.bump, "chip__ico"), "sube 1 puesto"),
+        el("span", { class: "chip chip--green" }, giftImg(s.gifts.bump, "chip__ico"), "prioridad en la fila"),
         el("span", { class: "chip chip--gold" }, giftImg(s.gifts.front, "chip__ico"), "pasa al primer puesto"));
     }
     const list = s.queue.slice(0, MAX_ROWS);
@@ -249,7 +249,7 @@
     const row = rows.get(rid);
     if (row) {
       row.classList.add(front ? "is-front" : "is-bump");
-      const tag = el("span", { class: `row__tag ${front ? "row__tag--gold" : ""}` }, giftImg(gift, "chip__ico"), front ? "¡AL PRIMER PUESTO!" : "+1 puesto");
+      const tag = el("span", { class: `row__tag ${front ? "row__tag--gold" : ""}` }, giftImg(gift, "chip__ico"), front ? "¡AL PRIMER PUESTO!" : "⭐ PRIORIDAD");
       row.append(tag);
       tag.animate([{ transform: "scale(0)", opacity: 0 }, { transform: "scale(1.3)", opacity: 1, offset: 0.3 }, { transform: "scale(1)", opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: 1800 }).finished.then(() => tag.remove());
       burst(row, front ? "gold" : "green", front ? 24 : 10);
@@ -302,7 +302,7 @@
         else if (ef?.type === "move") moveFx(ef.rid, ef.front, e.gift);
         else play(e.coins >= 30 ? "bigGift" : "coin");
         const who = e.tt?.nick || "Alguien";
-        const what = ef?.type === "vote" ? ` → ${state?.dancers?.[ef.slot]?.display || `bailarín ${ef.slot + 1}`}` : ef?.type === "move" ? (ef.front ? " · pasa al primer puesto" : " · sube 1 puesto") : "";
+        const what = ef?.type === "vote" ? ` → ${state?.dancers?.[ef.slot]?.display || `bailarín ${ef.slot + 1}`}` : ef?.type === "move" ? (ef.front ? " · pasa al primer puesto" : " · prioridad en la fila") : "";
         toast([avatar(e.tt?.avatar, who, "toast__ava"), el("span", { class: "toast__txt" }, el("b", {}, who), ` envió ${e.count > 1 ? `${e.count}× ` : ""}`), giftImg(e.gift, "toast__ico"), el("span", { class: "toast__txt" }, what)], `toast--gift${e.coins >= 30 ? " toast--big" : ""}`);
         break;
       }
