@@ -28,7 +28,8 @@ export const DEFAULTS = Object.freeze({
   // Un regalo de 1 moneda por bailarín (Dancer1, Dancer2, Dancer3). Se comparan por nombre (sin mayúsculas) o id.
   slotGifts: [{ name: "Rose", id: "" }, { name: "GG", id: "" }, { name: "Ice Cream Cone", id: "" }],
   bumpGift: { name: "Finger Heart", id: "" },   // prioridad: pasa delante de todos los que no donaron (detrás de otros con prioridad)
-  frontGift: { name: "Hand Heart", id: "" },    // pasa al primer puesto de la fila (el dueño elige el regalo, p. ej. uno de 10 monedas)
+  frontGift: { name: "Hand Heart", id: "" },
+  clearGift: { name: "Capybara", id: "" },      // vacía la fila (30 monedas); quien lo dona, si estaba en la fila, queda primero    // pasa al primer puesto de la fila (el dueño elige el regalo, p. ej. uno de 10 monedas)
   pointsMode: "coins",                          // coins = monedas × cantidad · count = cantidad
   prizeRolls: 5,                                // tiradas de huevo para el ganador (Sky Eggs)
   streakSpinFrom: 6,                            // desde esta victoria seguida, +1 tirada de Spin Rewards por victoria (0 = nunca)
@@ -173,6 +174,7 @@ export function cleanSettings(input, base = DEFAULTS) {
     slotGifts: [0, 1, 2].map((i) => cleanGift((s.slotGifts || [])[i] ?? base.slotGifts[i], base.slotGifts[i] || DEFAULTS.slotGifts[i])),
     bumpGift: cleanGift(s.bumpGift ?? base.bumpGift, base.bumpGift),
     frontGift: cleanGift(s.frontGift ?? base.frontGift, base.frontGift),
+    clearGift: cleanGift(s.clearGift ?? base.clearGift ?? DEFAULTS.clearGift, base.clearGift || DEFAULTS.clearGift),
     pointsMode: (s.pointsMode ?? base.pointsMode) === "count" ? "count" : "coins",
     prizeRolls: clampInt(s.prizeRolls ?? base.prizeRolls, 0, 10, DEFAULTS.prizeRolls),
     streakSpinFrom: clampInt(s.streakSpinFrom ?? base.streakSpinFrom ?? DEFAULTS.streakSpinFrom, 0, 100, DEFAULTS.streakSpinFrom),
@@ -493,7 +495,7 @@ export class DanceShow {
       queue: st.queue.map((e) => this.publicEntry(e)),
       dj: st.dj,
       result: st.result ? { winnerSlot: st.result.winnerSlot, winner: st.result.winner || null, prize: st.result.prize || 0, endsAt: st.result.endsAt, dethroned: st.result.dethroned || null } : null,
-      gifts: { slots: s.slotGifts.map((g) => this.giftView(g)), bump: this.giftView(s.bumpGift), front: this.giftView(s.frontGift) },
+      gifts: { slots: s.slotGifts.map((g) => this.giftView(g)), bump: this.giftView(s.bumpGift), front: this.giftView(s.frontGift), clear: this.giftView(s.clearGift) },
       game: { alive: this.gameAlive() },
       tiktok: { state: this.tiktok.state, viewers: this.tiktok.viewers, user: s.tiktokUser },
     };
@@ -709,6 +711,12 @@ export class DanceShow {
       d.donors[tt.id] = { nick: tt.nick || prev?.nick || tt.id, avatar: tt.avatar || prev?.avatar || null, coins: (prev?.coins || 0) + points, at: prev?.at || now };
       const top = this.topDonorsOf(d);
       effect = { type: "vote", slot, points, top, topRank: top.findIndex((x) => x.id === tt.id) };
+    } else if (giftMatches(s.clearGift, gift)) {
+      // Vaciar la fila: salen todos los que esperan menos quien lo donó (si estaba en la fila).
+      const mine = st.queue.find((e) => e.tt?.id === tt.id) || null;
+      const removed = st.queue.length - (mine ? 1 : 0);
+      st.queue = mine ? [mine] : [];
+      effect = { type: "clear", removed, keep: mine ? mine.rid : null };
     } else if (giftMatches(s.frontGift, gift) || giftMatches(s.bumpGift, gift)) {
       const front = giftMatches(s.frontGift, gift);
       const idx = st.queue.findIndex((e) => e.tt?.id === tt.id);

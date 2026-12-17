@@ -296,6 +296,13 @@ export function lineFor(e) {
         `¡${n} saca el trend! El que va arriba lo baila toda la ronda.`, `¡Qué paso, ${n}! Quien se ponga adelante, se queda con el trend.`, `¡Sigue el empate! ${n} prueba el paso del trend.`,
         `¡Empate total! ¿Quién se quedará con el trend? Por ahora lo intenta ${n}.`, `¡${n} calienta la pista con el trend!`]);
     }
+    // Alguien donó el regalo de vaciar la fila.
+    case "clear": {
+      const n = safeNick(e.nick);
+      if (!e.removed) return n ? `¡${n} vacía la fila! Bueno, ya estaba vacía.` : null;
+      return n ? pick([`¡${n} vació toda la fila! ¡Empezamos de cero!`, `¡Fila vacía! ¡${n} se la llevó completa!`, `¡Bum! ¡${n} borró la fila entera!`, `¡${n} limpió la fila! ¡Escriban su usuario otra vez!`])
+        : pick(["¡Se vació toda la fila! ¡Empezamos de cero!", "¡Fila vacía! ¡Escriban su usuario otra vez!"]);
+    }
     case "narrate": return e.text;
     default: return null;
   }
