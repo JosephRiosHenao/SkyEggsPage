@@ -27,8 +27,8 @@ export const DEFAULTS = Object.freeze({
   queueMax: 100,
   // Un regalo de 1 moneda por bailarín (Dancer1, Dancer2, Dancer3). Se comparan por nombre (sin mayúsculas) o id.
   slotGifts: [{ name: "Rose", id: "" }, { name: "GG", id: "" }, { name: "Ice Cream Cone", id: "" }],
-  bumpGift: { name: "Finger Heart", id: "" },   // sube 1 puesto en la fila (por unidad)
-  frontGift: { name: "Hand Heart", id: "" },    // pasa al inicio de la fila (100 monedas)
+  bumpGift: { name: "Finger Heart", id: "" },   // prioridad: pasa delante de todos los que no donaron (detrás de otros con prioridad)
+  frontGift: { name: "Hand Heart", id: "" },    // pasa al primer puesto de la fila (el dueño elige el regalo, p. ej. uno de 10 monedas)
   pointsMode: "coins",                          // coins = monedas × cantidad · count = cantidad
   prizeRolls: 5,                                // tiradas de huevo para el ganador (Sky Eggs)
   streakSpinFrom: 6,                            // desde esta victoria seguida, +1 tirada de Spin Rewards por victoria (0 = nunca)
@@ -249,7 +249,8 @@ export class DanceShow {
     this.log = log;
     this.onPrize = onPrize || ((w) => this.grantPrize(w));
     this.listeners = new Set();
-    this.pending = new Set();           // usuarios de Roblox (minúsculas) o tiktok buscándose
+    this.pending = new Set();
+    this.prioWaiting = new Map();       // tiktokId → "prio" | "front" (donó antes de escribir su usuario)           // usuarios de Roblox (minúsculas) o tiktok buscándose
     this.gameSeenAt = 0;
     this.gameJob = null;
     this.tiktok = { state: "off", detail: "", viewers: 0, since: 0 };
@@ -445,6 +446,7 @@ export class DanceShow {
       score: e.score || 0, state: e.state || "ready", top: this.topDonorsOf(e),
       champion: this.state.champion?.rid === e.rid ? this.state.champion.wins : 0,
       ...(e.auto ? { auto: true } : {}),
+      ...(e.prio ? { prio: true } : {}),
     };
   }
   giftView(rule) { return this.gifts ? this.gifts.describe(rule) : { name: rule.name, id: rule.id, diamonds: null, icon: null }; }
@@ -634,18 +636,28 @@ export class DanceShow {
     }
     this.state.links[tt.id] = { rid: user.userId, name: user.name, avatar: user.avatar || null };
     this.db.prepare("UPDATE dance_donors SET roblox_id = ?, roblox_name = ? WHERE tiktok_id = ?").run(user.userId, user.name, tt.id);
-    this.state.queue.push(entry);
+    // Donó Finger Heart (o el regalo de primer puesto) antes de escribir su usuario: entra con prioridad.
+    const early = this.prioWaiting.get(tt.id);
+    this.prioWaiting.delete(tt.id);
+    if (early) entry.prio = true;
+    this.state.queue.splice(early === "front" ? 0 : early ? this.prioEnd() : this.state.queue.length, 0, entry);
     this.lastJoinAt = this.now();
     this.playerStat(entry, { joins: 1 });
     this.bumpSession("joins");
     this.fillSlots();
     const slot = this.state.dancers.findIndex((d) => d?.rid === entry.rid);
     this.recomputeDj();
-    this.changed({ type: "join", entry: this.publicEntry(entry, slot >= 0 ? slot : null), where: slot >= 0 ? "dancer" : "queue", position: slot >= 0 ? null : this.state.queue.length });
+    this.changed({ type: "join", entry: this.publicEntry(entry, slot >= 0 ? slot : null), where: slot >= 0 ? "dancer" : "queue", position: slot >= 0 ? null : this.state.queue.indexOf(entry) + 1 });
     return { ok: true, where: slot >= 0 ? "dancer" : "queue" };
   }
 
   // Huecos libres en el escenario → los primeros de la fila (quedan "cargando" hasta que el juego confirme).
+  // Puesto donde entra alguien con prioridad: detrás de los que ya la tienen, delante del resto.
+  prioEnd() {
+    const i = this.state.queue.findIndex((e) => !e.prio);
+    return i < 0 ? this.state.queue.length : i;
+  }
+
   fillSlots() {
     if (this.state.phase === "round" || this.state.phase === "result" || (this.state.phase === "paused" && this.state.paused?.from !== "waiting")) return false;
     let moved = false;
@@ -698,12 +710,18 @@ export class DanceShow {
       const top = this.topDonorsOf(d);
       effect = { type: "vote", slot, points, top, topRank: top.findIndex((x) => x.id === tt.id) };
     } else if (giftMatches(s.frontGift, gift) || giftMatches(s.bumpGift, gift)) {
+      const front = giftMatches(s.frontGift, gift);
       const idx = st.queue.findIndex((e) => e.tt?.id === tt.id);
-      if (idx > 0) {
-        const to = giftMatches(s.frontGift, gift) ? 0 : Math.max(0, idx - n);
+      if (idx >= 0) {
         const [e] = st.queue.splice(idx, 1);
+        e.prio = true;
+        const to = front ? 0 : this.prioEnd();
         st.queue.splice(to, 0, e);
-        effect = { type: "move", rid: e.rid, from: idx, to, front: to === 0 && giftMatches(s.frontGift, gift) };
+        effect = { type: "move", rid: e.rid, from: idx, to, front, prio: !front };
+      } else if (!this.findByTiktok(tt.id)) {
+        // Todavía no escribió su usuario: la prioridad le espera para cuando lo escriba.
+        this.prioWaiting.set(tt.id, front ? "front" : "prio");
+        if (this.prioWaiting.size > 500) this.prioWaiting.delete(this.prioWaiting.keys().next().value);
       }
     }
     const target = effect?.type === "vote" ? st.dancers[effect.slot] : null;

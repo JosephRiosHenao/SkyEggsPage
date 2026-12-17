@@ -5,7 +5,7 @@ import { DanceShow, parseUsername, cleanSettings } from "../src/dance.js";
 import { createTiktokLink } from "../src/danceTiktok.js";
 
 const silent = { info() {}, warn() {}, error() {} };
-const USERS = { alice_1: 101, bob: 102, carla: 103, dani: 104, eva: 105, fito: 106 };
+const USERS = { alice_1: 101, bob: 102, carla: 103, dani: 104, eva: 105, fito: 106, gabi: 107 };
 
 function make() {
   const db = openDb(":memory:");
@@ -193,10 +193,17 @@ test("regalos de fila: barato sube 1 puesto, caro pasa al inicio; el DJ es quien
   const { show } = make();
   for (const [i, n] of ["alice_1", "bob", "carla", "dani", "eva", "fito"].entries()) await chat(show, `t${i}`, n);
   assert.deepEqual(show.state.queue.map((e) => e.name), ["dani", "eva", "fito"]);
-  show.onGift({ tiktokId: "t5", giftName: "Finger Heart", diamonds: 5, count: 1 });
-  assert.deepEqual(show.state.queue.map((e) => e.name), ["dani", "fito", "eva"]);
+  // Finger Heart = prioridad: delante de todos los que no donaron (detrás de otros con prioridad).
+  show.onGift({ tiktokId: "t5", giftName: "Finger Heart", diamonds: 1, count: 1 });
+  assert.deepEqual(show.state.queue.map((e) => e.name), ["fito", "dani", "eva"]);
+  show.onGift({ tiktokId: "t4", giftName: "Finger Heart", diamonds: 1, count: 1 });
+  assert.deepEqual(show.state.queue.map((e) => e.name), ["fito", "eva", "dani"]);
   show.onGift({ tiktokId: "t4", giftName: "Hand Heart", diamonds: 100, count: 1 });
-  assert.deepEqual(show.state.queue.map((e) => e.name), ["eva", "dani", "fito"]);
+  assert.deepEqual(show.state.queue.map((e) => e.name), ["eva", "fito", "dani"]);
+  // Donó antes de escribir su usuario: entra con prioridad.
+  show.onGift({ tiktokId: "t9", giftName: "Finger Heart", diamonds: 1, count: 1 });
+  await chat(show, "t9", "gabi");
+  assert.deepEqual(show.state.queue.map((e) => e.name), ["eva", "fito", "gabi", "dani"]);
   assert.equal(show.state.dj.name, "eva");
   show.onGift({ tiktokId: "nadie", giftName: "Lion", diamonds: 29999, count: 1 }); // sin usuario de Roblox: no puede ser DJ
   assert.equal(show.state.dj.name, "eva");

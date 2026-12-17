@@ -155,8 +155,8 @@
       el("p", { class: "muted" }, "Un regalo barato (1 moneda) por bailarín. Escribe el nombre y elige de la lista: el ícono real de TikTok aparece solo en las pantallas."),
       el("div", { class: "row" }, ui.catalogInfo, btn("🔄 Actualizar lista de TikTok", "btn--small", (b) => act(b, () => api("/api/mod/dance/gifts/refresh", {}).then(async (r) => { await loadCatalog(); return r; }), "Lista de regalos actualizada"))),
       ...ui.slotGifts.map((g, i) => giftRow(SLOT_NAMES[i], g)),
-      giftRow("⬆️ Subir 1 puesto", ui.bump),
-      giftRow("⏩ Pasar al inicio", ui.front),
+      giftRow("⭐ Prioridad (delante de los que no donaron)", ui.bump),
+      giftRow("⏩ Pasar al primer puesto (p. ej. un regalo de 10 monedas)", ui.front),
       field("Puntos de la barra", ui.points),
       el("h3", {}, "Regalos que llegaron (toca para asignar)"), ui.recentGifts);
 
