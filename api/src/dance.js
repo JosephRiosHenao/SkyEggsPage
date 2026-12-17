@@ -49,7 +49,7 @@ export const DEFAULTS = Object.freeze({
   tieMusic: { url: "", title: "", durationMs: 10_000 },
   // Trends: canciones con su propio emote. Si hay alguno, cada ronda elige uno al azar (distinto
   // del anterior si hay más de uno). El trend suena SOLO mientras alguien va ganando (lo baila el líder,
-  // sin reiniciarse cuando cambia el líder); en empate suenan tieMusic y el baile de empate. Sin trends: music/tieMusic.
+  // vuelve a empezar desde el principio cuando cambia el líder); en empate suenan tieMusic y el baile de empate. Sin trends: music/tieMusic.
   trends: [],
   // Recordatorio "cómo entrar a bailar" si nadie nuevo entra en este tiempo (0 = nunca; mínimo 120 s). Sin
   // sonido y espaciado: TikTok sanciona pedir interacción de forma mecánica y repetida. Lo principal es el
@@ -123,6 +123,9 @@ function cleanTrend(t, i) {
     id, ...base,
     anim: String(t?.anim ?? "").replace(/\D/g, "").slice(0, 20),
     offset: num(t?.offset, 0, 120, 0), speed: num(t?.speed, 0.25, 3, 1),
+    // delay: segundos de la canción antes de que empiece el emote (baila normal mientras tanto).
+    // fade: fundido propio al entrar y salir del emote (vacío = el general, fadeSeconds).
+    delay: num(t?.delay, 0, 30, 0), fade: t?.fade === "" || t?.fade == null ? null : num(t.fade, 0, 1.5, 0.15),
     enabled: t?.enabled === undefined ? true : Boolean(t.enabled),
   };
 }
@@ -130,7 +133,7 @@ function cleanTrend(t, i) {
 export const trendReady = (t) => Boolean(t && t.enabled && t.url && (t.anim || t.choreo.length));
 // Tramos que baila el juego: la coreografía si la tiene; si no, el emote en toda la canción.
 export const trendChoreo = (t) => (t.choreo.length ? t.choreo
-  : [{ from: 0, to: Math.round(t.durationMs / 10) / 100, anim: t.anim, offset: t.offset, speed: t.speed, label: t.title }]);
+  : [{ from: Math.min(t.delay || 0, t.durationMs / 1000 - 0.5), to: Math.round(t.durationMs / 10) / 100, anim: t.anim, offset: t.offset, speed: t.speed, label: t.title }]);
 
 // Cámara del juego (la mueve el cliente de Roblox). calm = director suave (casi siempre planos abiertos y
 // enfoques medidos: empate, DJ a mitad de ronda, bailarín que entra); auto = director dinámico (cambia de plano solo);
@@ -207,6 +210,9 @@ export function cleanSettings(input, base = DEFAULTS) {
   }
   return out;
 }
+
+// Preguntas por el turno: "¿en qué puesto voy?", "¿cuándo me toca?", "¿ya estoy en la fila?".
+const ASK_RE = /(puesto|turno|fila|en la lista|me toca|cuando (entro|bailo|salgo)|cu[aá]nto falta|ya estoy|estoy anotad|position|queue|my turn)/i;
 
 // Palabras que la gente escribe sola en el chat y casi seguro no son su usuario (aunque exista una
 // cuenta de Roblox con ese nombre). Español, inglés y portugués; todo en minúsculas.
@@ -353,9 +359,10 @@ export class DanceShow {
     const poses = this.poses();
     const lead = poses.findIndex((p) => p === "lead" || p === "win");
     // Momento del trend en el empate: suena el trend mientras ese bailarín se tira el paso.
-    if (lead < 0 && st.spot && this.now() < st.spot.until && this.currentTrend()) return `trend:${st.trend}`;
-    // Trend: solo cuando alguien va ganando; sigue sin reiniciarse aunque cambie el líder.
-    if (lead >= 0) return this.currentTrend() ? `trend:${st.trend}` : `lead:${st.dancers[lead].rid}`;
+    if (lead < 0 && st.spot && this.now() < st.spot.until && this.currentTrend()) return `trend:${st.trend}:spot${st.spot.slot}`;
+    // Trend: solo cuando alguien va ganando; vuelve a empezar si cambia el líder.
+    // El trend vuelve a empezar desde el principio cuando cambia quién lo baila (nadie lo empieza por la mitad).
+    if (lead >= 0) return this.currentTrend() ? `trend:${st.trend}:${st.dancers[lead].rid}` : `lead:${st.dancers[lead].rid}`;
     return "tie";
   }
 
@@ -489,7 +496,7 @@ export class DanceShow {
       camCue: st.camCue,
       dances: s.dances,
       // Coreografías (tramos de emotes) de la canción del líder y la de empate; el juego las baila.
-      choreo: { lead: s.music.choreo || [], tie: s.tieMusic.choreo || [], trend: this.currentTrend() ? trendChoreo(this.currentTrend()) : [], fade: s.fadeSeconds,
+      choreo: { lead: s.music.choreo || [], tie: s.tieMusic.choreo || [], trend: this.currentTrend() ? trendChoreo(this.currentTrend()) : [], fade: (st.musicKey || "").startsWith("trend:") ? this.currentTrend()?.fade ?? s.fadeSeconds : s.fadeSeconds,
         preload: [...new Set(s.trends.filter(trendReady).flatMap((t) => trendChoreo(t).map((g) => g.anim)))] },
       dancers: st.dancers.map((d, i) => (d ? { ...this.publicEntry(d, i), pose: poses[i] } : null)),
       queue: st.queue.map((e) => this.publicEntry(e)),
@@ -588,8 +595,22 @@ export class DanceShow {
     this.donorStat(tt, { comments: 1 });
     this.bumpSession("comments");
     this.notify({ type: "chat", tt, text: cleanText(text, 150), username: name });
-    if (!name) return { ok: false, reason: "not_username" };
-    return this.register(name, tt);
+    if (!name) {
+      // Pregunta por su puesto ("¿en qué puesto voy?", "¿cuándo me toca?"): el narrador se lo recuerda.
+      if (ASK_RE.test(String(text || ""))) this.emitRepeat(tt, true);
+      return { ok: false, reason: "not_username" };
+    }
+    const r = await this.register(name, tt);
+    if (r.reason === "already_in") this.emitRepeat(tt, false);
+    return r;
+  }
+  // Ya estaba (lo volvió a escribir o preguntó): solo para el narrador, que decide si contesta (sin spam).
+  emitRepeat(tt, ask) {
+    const e = this.findByTiktok(tt.id);
+    if (!e) return;
+    const slot = this.state.dancers.indexOf(e);
+    const ev = { type: "repeat", tt, ask, where: slot >= 0 ? "dancer" : "queue", position: slot >= 0 ? null : this.state.queue.indexOf(e) + 1, entry: this.publicEntry(e, slot >= 0 ? slot : null) };
+    for (const fn of this.listeners) { try { fn("repeat", ev); } catch {} }
   }
 
   // Entra a la fila (o al escenario si hay hueco). Si esa cuenta de TikTok ya está EN LA FILA con
@@ -1013,7 +1034,8 @@ export class DanceShow {
     this.spotDone = new Set();
     st.trend = this.pickTrend();   // trend al azar de esta ronda (null si no hay); suena cuando alguien va ganando
     this.cue("round", { ms: 3000, auto: true });
-    this.changed({ type: "round_start", n: st.round.n, trend: this.currentTrend()?.title || null });
+    const champ = st.champion ? st.dancers.find((d) => d?.rid === st.champion.rid) : null;
+    this.changed({ type: "round_start", n: st.round.n, trend: this.currentTrend()?.title || null, champion: champ ? champ.display || champ.name : null });
     return true;
   }
 

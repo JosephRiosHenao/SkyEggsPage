@@ -628,6 +628,8 @@
       anim: input({ value: t.anim || "", placeholder: "ID emote/animación", inputmode: "numeric" }),
       offset: input({ type: "number", step: "0.05", min: "0", value: String(t.offset ?? 0) }),
       speed: input({ type: "number", step: "0.05", min: "0.25", max: "3", value: String(t.speed ?? 1) }),
+      delay: input({ type: "number", step: "0.1", min: "0", max: "30", value: String(t.delay ?? 0) }),
+      fade: input({ type: "number", step: "0.05", min: "0", max: "1.5", placeholder: "general", value: t.fade == null ? "" : String(t.fade) }),
       on: check({ checked: t.enabled !== false }),
       gain: input({ type: "number", step: "0.05", min: "0.1", max: "3", value: String(t.gain ?? 1), title: "Volumen propio (1 = igualado)" }),
     };
@@ -641,7 +643,9 @@
       el("div", { class: "row" },
         el("label", { class: "field" }, el("span", { class: "field__hint" }, "Cambiar canción"), tr.file),
         el("label", { class: "field" }, el("span", { class: "field__hint" }, "Desfase del emote (s)"), tr.offset),
-        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Velocidad"), tr.speed)),
+        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Velocidad"), tr.speed),
+        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Espera antes del emote (s)"), tr.delay),
+        el("label", { class: "field" }, el("span", { class: "field__hint" }, "Fundido (s)"), tr.fade)),
       el("div", { class: "row" }, btn("🥁 Analizar golpes", "btn--small", (b) => analyzeTrack(tr, b)), tr.beatInfo),
       el("p", { class: "field__hint" }, "«Desfase» = segundo del emote donde empieza (para cuadrar el primer paso con el primer golpe de la música). Abajo, opcional: cambiar de emote dentro de la canción."),
       tr.choreo.root);
@@ -658,7 +662,7 @@
         btn("✕", "btn--small btn--red", () => { if (!confirm("¿Quitar este trend?")) return; card.remove(); ui.trends.splice(ui.trends.indexOf(tr), 1); markDirty(); })),
       more);
     tr.value = () => ({ id: tr.id, enabled: tr.on.checked, url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000),
-      anim: tr.anim.value.replace(/\D/g, ""), offset: Number(tr.offset.value) || 0, speed: Number(tr.speed.value) || 1, gain: Number(tr.gain.value) || 1, beats: tr.beats, choreo: tr.choreo.value() });
+      anim: tr.anim.value.replace(/\D/g, ""), offset: Number(tr.offset.value) || 0, speed: Number(tr.speed.value) || 1, delay: Number(tr.delay.value) || 0, fade: tr.fade.value === "" ? null : Number(tr.fade.value), gain: Number(tr.gain.value) || 1, beats: tr.beats, choreo: tr.choreo.value() });
     ui.trends.push(tr);
     ui.trendList.append(card);
     return tr;

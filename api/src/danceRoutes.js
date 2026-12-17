@@ -7,7 +7,7 @@ import { DanceShow } from "./dance.js";
 import { createTiktokLink } from "./danceTiktok.js";
 import { lookupUsername } from "./roblox.js";
 import { GiftCatalog, imageType } from "./danceGifts.js";
-import { createVoice, lineFor, safeNick } from "./danceVoice.js";
+import { createVoice, lineFor, moodFor, safeNick } from "./danceVoice.js";
 
 const AUDIO_TYPES = { "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/ogg": "ogg", "audio/wav": "wav", "audio/x-wav": "wav", "audio/webm": "webm", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "m4a" };
 const MIME = { mp3: "audio/mpeg", ogg: "audio/ogg", wav: "audio/wav", webm: "audio/webm", m4a: "audio/mp4" };
@@ -41,12 +41,13 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
     const text = lineFor(e);
     if (!text) return;
     recentSays.push(now);
-    const url = await voice.say(text);
+    const url = await voice.say(text, moodFor(e.type));
     // external: hay una pantalla «voz» abierta (Chrome con salida propia): la de audio no la repite.
     if (url) show.notify({ type: "say", url, text, volume: n.volume, external: (screens.voice || 0) > 0 });
   }
   // Saludos: a cada persona UNA vez cada 6 h (aunque entre y salga del live), como mucho un saludo cada
   // welcomeSeconds y con 1 o 2 nombres (los más recientes que esperan). Nombres con groserías o ilegibles: no.
+  const repeats = new Map();      // tiktokId → { count, last } (comentarios repetidos de quien ya está)
   const greeted = new Map();      // tiktokId → hora del saludo
   const waiting = new Map();      // tiktokId → nombre listo para decir
   let lastWelcome = 0;
@@ -63,6 +64,20 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
   welcomeTimer.unref?.();
   show.on((kind, e) => {
     const n = show.settings.narrator;
+    // Repite su usuario o pregunta su puesto: se le contesta de vez en cuando, no a cada mensaje.
+    // Pregunta: como mucho una vez por minuto. Repite su usuario: desde la 3.ª vez y como mucho cada 2 min.
+    if (kind === "repeat") {
+      if (!n.join) return;
+      const id = e.tt.id;
+      const r = repeats.get(id) || { count: 0, last: 0 };
+      r.count++;
+      const now = Date.now();
+      const due = e.ask ? now - r.last > 60_000 : r.count >= 3 && now - r.last > 120_000;
+      if (due) { r.last = now; r.count = 0; narrate(e); }
+      repeats.set(id, r);
+      if (repeats.size > 2000) repeats.delete(repeats.keys().next().value);
+      return;
+    }
     if (kind === "member") {
       const id = e.tt.id;
       const at = greeted.get(id);
