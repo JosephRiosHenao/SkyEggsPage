@@ -547,3 +547,18 @@ test("momento del trend: suena el trend, una vez por bailarín; puntos del dueñ
   assert.equal(show.action("addPoints", { slot: 1, points: 10 }).score, 10);
   assert.deepEqual(show.poses(), ["back", "lead", "back"]);
 });
+
+test("capibara: vacía la fila (quien lo dona, si estaba, se queda) y el narrador lo dice", async () => {
+  const { show } = make();
+  const events = [];
+  show.on((k, e) => e?.type === "gift" && events.push(e));
+  for (const [i, n] of ["alice_1", "bob", "carla", "dani", "eva", "fito"].entries()) await chat(show, `t${i}`, n);
+  show.onGift({ tiktokId: "t4", giftName: "Capybara", diamonds: 30, count: 1 });
+  assert.deepEqual(show.state.queue.map((e) => e.name), ["eva"]);
+  assert.deepEqual(events.at(-1).effect, { type: "clear", removed: 2, keep: 105 });
+  show.onGift({ tiktokId: "otro", giftName: "Capybara", diamonds: 30, count: 1 });
+  assert.equal(show.state.queue.length, 0);
+  assert.equal(show.snapshot().gifts.clear.name, "Capybara");
+  const { lineFor } = await import("../src/danceVoice.js");
+  assert.match(lineFor({ type: "clear", nick: "Pedro", removed: 3 }), /Pedro/);
+});

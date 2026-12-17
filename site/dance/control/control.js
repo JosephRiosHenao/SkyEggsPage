@@ -145,6 +145,7 @@
     ui.slotGifts = st.slotGifts.map(giftInput);
     ui.bump = giftInput(st.bumpGift);
     ui.front = giftInput(st.frontGift);
+    ui.clear = giftInput(st.clearGift || { name: "Capybara", id: "" });
     ui.points = el("select", { class: "input" }, el("option", { value: "coins" }, "Monedas del regalo × cantidad"), el("option", { value: "count" }, "Solo cantidad de regalos"));
     ui.points.value = st.pointsMode;
     const giftRow = (label, g) => el("div", { class: "gift" }, el("span", { class: "gift__label" }, label), g.preview, g.name, g.id);
@@ -155,8 +156,9 @@
       el("p", { class: "muted" }, "Un regalo barato (1 moneda) por bailarín. Escribe el nombre y elige de la lista: el ícono real de TikTok aparece solo en las pantallas."),
       el("div", { class: "row" }, ui.catalogInfo, btn("🔄 Actualizar lista de TikTok", "btn--small", (b) => act(b, () => api("/api/mod/dance/gifts/refresh", {}).then(async (r) => { await loadCatalog(); return r; }), "Lista de regalos actualizada"))),
       ...ui.slotGifts.map((g, i) => giftRow(SLOT_NAMES[i], g)),
-      giftRow("⭐ Prioridad (delante de los que no donaron)", ui.bump),
-      giftRow("⏩ Pasar al primer puesto (p. ej. un regalo de 10 monedas)", ui.front),
+      giftRow("⭐ Fila con prioridad (delante de los que no donaron)", ui.bump),
+      giftRow("⏩ Primero en fila", ui.front),
+      giftRow("🧹 Vaciar fila (quien lo dona, si estaba en la fila, se queda)", ui.clear),
       field("Puntos de la barra", ui.points),
       el("h3", {}, "Regalos que llegaron (toca para asignar)"), ui.recentGifts);
 
@@ -488,7 +490,7 @@
     return {
       tiktokUser: ui.ttUser.value.trim(),
       autoConnect: ui.ttAuto.checked,
-      slotGifts: ui.slotGifts.map(gift), bumpGift: gift(ui.bump), frontGift: gift(ui.front),
+      slotGifts: ui.slotGifts.map(gift), bumpGift: gift(ui.bump), frontGift: gift(ui.front), clearGift: gift(ui.clear),
       pointsMode: ui.points.value,
       dances: Object.fromEntries(Object.entries(ui.dances).map(([k, i]) => [k, i.value.trim()])),
       ...Object.fromEntries(Object.entries(ui.tracks).map(([k, tr]) => [k, { url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000), gain: Number(tr.gain.value) || 1, beats: tr.beats, choreo: tr.choreo.value() }])),
@@ -849,7 +851,8 @@
       el("span", { class: "recent__name" }, g.icon ? el("img", { src: g.icon, alt: "", class: "ico" }) : null, `${g.giftName} · ${g.diamonds} 🪙 · id ${g.giftId || "?"}`),
       ...[0, 1, 2].map((i) => btn(`→ D${i + 1}`, "btn--small", () => { ui.slotGifts[i].name.value = g.giftName; ui.slotGifts[i].id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); })),
       btn("→ ⬆️", "btn--small", () => { ui.bump.name.value = g.giftName; ui.bump.id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); }),
-      btn("→ ⏩", "btn--small", () => { ui.front.name.value = g.giftName; ui.front.id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); }))));
+      btn("→ ⏩", "btn--small", () => { ui.front.name.value = g.giftName; ui.front.id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); }),
+      btn("→ 🧹", "btn--small", () => { ui.clear.name.value = g.giftName; ui.clear.id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); }))));
 
     renderFeed(s.feed || []);
     ui.rounds.replaceChildren(...(s.rounds || []).map((r) => el("li", {}, `Ronda ${r.n} · ${new Date(r.endedAt).toLocaleTimeString()} · ${r.winnerName ? `🏆 ${r.winnerName}` : "sin ganador"} · ${r.scores.filter(Boolean).map((x) => `${x.name} ${x.score}`).join(" / ")}${r.rewardId ? " · premio enviado" : ""}`)));

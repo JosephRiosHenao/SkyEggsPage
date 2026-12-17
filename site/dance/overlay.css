@@ -30,6 +30,7 @@ body { font-family: var(--body); font-weight: 800; color: #fff; -webkit-font-smo
 .chip { display: inline-flex; align-items: center; gap: .35em; padding: .2em .7em .2em .3em; border-radius: 999px; font-size: calc(var(--u) * 2.6); background: rgba(10,14,40,.55); text-shadow: var(--stroke); white-space: nowrap; }
 .chip__ico { width: 2.2em; height: 2.2em; object-fit: contain; filter: drop-shadow(0 2px 2px rgba(0,0,0,.5)); }
 .chip--gold { box-shadow: inset 0 0 0 2px var(--gold); }
+.chip--red { box-shadow: inset 0 0 0 2px #ff5d5d; }
 .chip--green { box-shadow: inset 0 0 0 2px var(--green); }
 .spark { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; border-radius: 50%; pointer-events: none; z-index: 5; }
 .spark--pink { background: var(--pink-l); box-shadow: 0 0 8px var(--pink); }
