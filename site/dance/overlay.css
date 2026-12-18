@@ -41,7 +41,7 @@ body { font-family: var(--body); font-weight: 800; color: #fff; -webkit-font-smo
 .confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 50; }
 
 /* ==================== BARRA DE ARRIBA ==================== */
-.top { position: absolute; inset: 0 0 auto 0; padding: calc(var(--u) * 1.2) calc(var(--u) * 2.5) 0; display: grid; gap: calc(var(--u) * 1.2); --u: min(1vw, 1.95vh); } /* cabe entera en la fuente: escala con el ancho y el alto */
+.top { position: absolute; inset: 0 0 auto 0; padding: calc(var(--u) * 1.2) calc(var(--u) * 2.5) 0; display: grid; gap: calc(var(--u) * 1.2); --u: calc(min(1vw, 1.95vh) * var(--fit, 1)); } /* cabe entera en la fuente: escala con el ancho y el alto */
 .ov--all .top { right: 32vw; }
 .top__round { justify-self: center; font-family: var(--display); font-size: calc(var(--u) * 5.6); letter-spacing: .04em; padding: .05em .9em; border-radius: 14px; background: linear-gradient(180deg, #3a47a8, #1A2766); box-shadow: 0 4px 0 #0d1440, 0 0 0 3px #fff inset, 0 0 18px rgba(255,210,63,.35); text-shadow: var(--stroke); white-space: nowrap; }
 .top__names { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(var(--u) * 2); }
@@ -243,7 +243,13 @@ body { font-family: var(--body); font-weight: 800; color: #fff; -webkit-font-smo
 .spark--purple { background: #f1e8ff; box-shadow: 0 0 8px var(--purple); }
 .flash--green { box-shadow: 0 0 0 3px var(--green), 0 0 26px var(--green); } .flash--purple { box-shadow: 0 0 0 3px var(--purple), 0 0 26px var(--purple); }
 .top [hidden] { display: none !important; }
-.top--five .top__names, .top--five .top__under { grid-template-columns: repeat(5, 1fr); gap: calc(var(--u) * 1); }
-.top--five .name { font-size: calc(var(--u) * 3.1); justify-content: center; text-align: center; flex-direction: column; }
-.top--five .name .name__txt { align-items: center; }
-.top--five .grp { font-size: calc(var(--u) * 6.5); justify-content: center; }
+/* Foto, barra y regalo de cada bailarín en la misma columna: las tres filas usan el mismo ancho
+   (flex-grow que pone overlay.js) y el mismo orden que los puestos en el juego (con 5: 5,1,2,3,4). */
+.top__names, .top__under { display: flex; gap: 3px; }
+.top__names > .name, .top__under > .grp { flex: 1 1 0; min-width: 0; justify-content: center; text-align: center; transition: flex-grow .7s cubic-bezier(.2,.9,.25,1.1), transform .5s cubic-bezier(.2,.9,.25,1.2), opacity .4s; }
+.top__names > .name { flex-direction: row; }
+.top__names > .name .name__txt { align-items: center; flex: 0 1 auto; }
+.top__under > .grp { flex-direction: row; }
+.top--five .name { font-size: calc(var(--u) * 2.8); flex-direction: column; gap: .15em; }
+.top--five .name__img { width: 2em; height: 2em; border-width: 2px; }
+.top--five .grp { font-size: calc(var(--u) * 5.5); }

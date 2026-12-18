@@ -9,7 +9,7 @@
   document.body.classList.add(`ov--${view}`);
   if (params.get("bg") === "1") document.body.classList.add("ov--bg");
   const COLORS = ["pink", "blue", "orange", "green", "purple"];   // bailarines 1..5 (4 y 5 solo en el modo de 5)
-  const HOW = ["🎮 Escribe tu nombre de jugador en el chat para bailar", "💃 Bailan 3 a la vez · los demás esperan en la fila", "🔥 El más apoyado baila adelante", "🏆 Gana la ronda y defiende tu racha"];
+  const HOW = ["🎮 Escribe tu nombre de jugador en el chat para bailar", "💃 Bailan {n} a la vez · los demás esperan en la fila", "🔥 El más apoyado baila adelante", "🏆 Gana la ronda y defiende tu racha"];
   const has = (v) => view === "all" || view === v;
   let state = null;
   let prev = null;
@@ -74,7 +74,7 @@
       const txt = T.how.firstChild;
       howN = (howN + 1) % HOW.length;
       txt.animate([{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(-6px)" }], { duration: 250, fill: "forwards" }).finished.then(() => {
-        txt.textContent = HOW[howN];
+        txt.textContent = HOW[howN].replace("{n}", String(state?.dancers?.length || 3));
         txt.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "translateY(0)" }], { duration: 300, fill: "forwards" });
       });
     }, 6000);
@@ -102,6 +102,21 @@
     void slot;
   }
 
+  // La barra entera tiene que caber en la fuente de LIVE Studio: si se pasa de alto, se encoge (--fit).
+  let fitAt = 0;
+  function fitTop() {
+    const now = performance.now();
+    if (now - fitAt < 500) return;
+    fitAt = now;
+    requestAnimationFrame(() => {
+      const fit = Number(T.root.style.getPropertyValue("--fit")) || 1;
+      const h = T.root.scrollHeight / fit;   // alto a tamaño normal
+      const want = Math.max(0.55, Math.min(1, (innerHeight - 4) / h));
+      if (Math.abs(want - fit) > 0.02) T.root.style.setProperty("--fit", want.toFixed(3));
+    });
+  }
+  addEventListener("resize", () => { fitAt = 0; if (T.root) fitTop(); });
+
   function renderTop(s) {
     const txt = { off: "DANCE ZONE", waiting: "¡ESPERANDO BAILARINES!", round: `RONDA ${s.round.n}`, result: `RONDA ${s.round.n} · FINAL`, paused: "⏸ PAUSA" }[s.phase] || "DANCE ZONE";
     const rt = T.round.firstChild;
@@ -115,7 +130,11 @@
     // 3 o 5 bailarines: los puestos 4 y 5 solo se ven en el modo de 5.
     const n = s.dancers.length;
     T.root.classList.toggle("top--five", n === 5);
-    for (let i = 0; i < 5; i++) { T.segs[i].hidden = i >= n; T.cols[i].hidden = i >= n; T.groups[i].hidden = i >= n; }
+    // Mismo orden que en el escenario: con 5 el bailarín 5 está a la izquierda de todo y el 4 a la derecha.
+    const ORDER = n === 5 ? [1, 2, 3, 4, 0] : [0, 1, 2, 3, 4];
+    for (let i = 0; i < 5; i++) {
+      for (const node of [T.segs[i], T.cols[i], T.groups[i]]) { node.hidden = i >= n; node.style.order = String(ORDER[i]); }
+    }
     const scores = s.dancers.map((d) => d?.score || 0);
     const total = scores.reduce((a, b) => a + b, 0);
     s.dancers.forEach((d, i) => {
@@ -123,6 +142,8 @@
       const col = T.cols[i];
       const grp = T.groups[i];
       seg.style.flexGrow = String(total > 0 ? 0.14 + 0.62 * (scores[i] / total) : 1 / n);
+      col.style.flexGrow = seg.style.flexGrow;   // la foto y el regalo siguen a su segmento de la barra
+      grp.style.flexGrow = seg.style.flexGrow;
       countTo(seg.score, scores[i]);
       col.label.textContent = d ? short(d.display || d.name, n === 5 ? 9 : 12) : "Puesto libre";
       col.title = d ? `${d.display} (@${d.name})` : "";
@@ -150,6 +171,7 @@
       T.cols[i].classList.toggle("is-duel", Boolean(inDuel));
     });
     T.root.classList.toggle("is-duel", duel);
+    fitTop();
     // DJ: foto de TikTok (o la de Roblox si no tiene) + nombre.
     const djKey = s.dj ? `${s.dj.name}|${s.dj.avatar}` : "";
     if (T.dj.dataset.key !== djKey) {
