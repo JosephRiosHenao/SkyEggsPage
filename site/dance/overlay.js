@@ -102,6 +102,30 @@
     void slot;
   }
 
+  // Nombre completo: si no cabe en su columna, se desplaza de lado a lado para leerlo entero.
+  function setLabel(col, text) {
+    if (col.label.dataset.text === text) return;
+    col.label.dataset.text = text;
+    const inner = el("span", { class: "name__scroll" }, text);
+    col.label.replaceChildren(inner);
+    col.label.classList.remove("is-marquee");
+    marquee(col);
+  }
+  function marquee(col) {
+    requestAnimationFrame(() => {
+      const inner = col.label.firstChild;
+      if (!inner) return;
+      const over = inner.scrollWidth - col.label.clientWidth;
+      col.label.classList.toggle("is-marquee", over > 2);
+      if (over > 2) {
+        inner.style.setProperty("--shift", `${-over - 6}px`);
+        inner.style.animationDuration = `${Math.max(4, over / 18 + 3)}s`;
+      }
+    });
+  }
+  // El ancho de cada columna cambia con los puntos: se recalcula de vez en cuando.
+  setInterval(() => T.cols?.forEach((c) => !c.hidden && marquee(c)), 2000);
+
   // La barra entera tiene que caber en la fuente de LIVE Studio: si se pasa de alto, se encoge (--fit).
   let fitAt = 0;
   function fitTop() {
@@ -134,6 +158,9 @@
     const ORDER = n === 5 ? [1, 2, 3, 4, 0] : [0, 1, 2, 3, 4];
     for (let i = 0; i < 5; i++) {
       for (const node of [T.segs[i], T.cols[i], T.groups[i]]) { node.hidden = i >= n; node.style.order = String(ORDER[i]); }
+      // Bordes redondos solo en los extremos que se ven (el orden visible no es el del HTML).
+      T.segs[i].classList.toggle("seg--first", i < n && ORDER[i] === 0);
+      T.segs[i].classList.toggle("seg--last", i < n && ORDER[i] === n - 1);
     }
     const scores = s.dancers.map((d) => d?.score || 0);
     const total = scores.reduce((a, b) => a + b, 0);
@@ -145,7 +172,7 @@
       col.style.flexGrow = seg.style.flexGrow;   // la foto y el regalo siguen a su segmento de la barra
       grp.style.flexGrow = seg.style.flexGrow;
       countTo(seg.score, scores[i]);
-      col.label.textContent = d ? short(d.display || d.name, n === 5 ? 9 : 12) : "Puesto libre";
+      setLabel(col, d ? d.display || d.name : "Puesto libre");
       col.title = d ? `${d.display} (@${d.name})` : "";
       if (d?.avatar) { col.img.src = d.avatar; col.img.hidden = false; } else col.img.hidden = true;
       col.streak.textContent = d?.champion ? `🔥x${d.champion}` : "";
