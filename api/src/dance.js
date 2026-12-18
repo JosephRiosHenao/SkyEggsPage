@@ -528,7 +528,8 @@ export class DanceShow {
         const trend = mode === "trend" ? this.currentTrend() : null;
         const track = trend || (mode === "lead" ? s.music : mode === "tie" ? s.tieMusic : null);
         // preload: canciones que pueden sonar en esta ronda (la pantalla de audio las deja listas antes).
-        const next = [s.music, s.tieMusic, this.currentTrend()].filter((t) => t?.url).map((t) => t.url);
+        const upcoming = st.nextTrend ? s.trends.find((t) => t.id === st.nextTrend && trendReady(t)) : null;
+        const next = [this.currentTrend(), s.tieMusic, s.music, upcoming].filter((t) => t?.url).map((t) => t.url);
         return {
           mode, trend: trend ? { id: trend.id, title: trend.title } : null, url: track?.url || "", title: track?.title || "", loopMs: (track || s.music).durationMs, epoch: st.loopEpoch,
           gain: track?.gain ?? 1, preload: [...new Set(next)], beats: track?.beats || [],
@@ -1085,7 +1086,11 @@ export class DanceShow {
     st.spot = null;
     this.tieSince = now;
     this.spotDone = new Set();
-    st.trend = this.pickTrend();   // trend al azar de esta ronda (null si no hay); suena cuando alguien va ganando
+    // Trend de esta ronda: el que ya se eligió (y precargó) en la ronda anterior, o uno al azar.
+    const ready = st.nextTrend && this.settings.trends.some((t) => t.id === st.nextTrend && trendReady(t));
+    st.trend = ready ? st.nextTrend : this.pickTrend();   // suena cuando alguien va ganando
+    // El de la próxima ronda se elige ya: la pantalla de audio lo descarga antes y no hay espera al empezar.
+    st.nextTrend = this.pickTrend();
     this.cue("round", { ms: 3000, auto: true });
     const champ = st.champion ? st.dancers.find((d) => d?.rid === st.champion.rid) : null;
     this.changed({ type: "round_start", n: st.round.n, trend: this.currentTrend()?.title || null, champion: champ ? champ.display || champ.name : null });
