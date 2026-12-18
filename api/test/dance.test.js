@@ -221,9 +221,10 @@ test("ronda = racha del campeón: sube mientras defiende, vuelve a 1 al derrocar
   adv(61_000); show.tick();                       // gana alice_1 (campeona, 1 victoria)
   adv(6_000); show.tick(); ready(show); adv(6_000); show.tick();
   assert.equal(show.state.round.n, 2);
-  assert.equal(show.state.dancers[0].score, 0, "solo se reinicia el puntaje");
-  assert.equal(show.publicEntry(show.state.dancers[0]).top.length, 3, "la campeona conserva sus donadores");
-  show.onGift({ tiktokId: "f5", giftName: "Rose", diamonds: 1, count: 1 });
+  assert.equal(show.state.dancers[1].name, "alice_1", "la ganadora pasa al centro (puesto 2)");
+  assert.equal(show.state.dancers[1].score, 0, "solo se reinicia el puntaje");
+  assert.equal(show.publicEntry(show.state.dancers[1]).top.length, 3, "la campeona conserva sus donadores");
+  show.onGift({ tiktokId: "f5", giftName: "GG", diamonds: 1, count: 1 });
   adv(61_000); show.tick(); adv(6_000); show.tick(); ready(show); adv(6_000); show.tick();
   assert.equal(show.state.round.n, 3);
   assert.equal(show.state.champion.wins, 2);
@@ -338,7 +339,8 @@ test("racha: desde la victoria seguida nº streakSpinFrom el premio trae 1 tirad
   for (const [i, n] of ["alice_1", "bob", "carla"].entries()) await chat(show, `t${i}`, n);
   show.action("start"); ready(show);
   for (let r = 1; r <= 4; r++) {
-    show.onGift({ tiktokId: "f", giftName: "Rose", diamonds: 1, count: 1 });
+    // alice_1 gana siempre (desde la 2.ª ronda está en el centro: regalo GG).
+    show.onGift({ tiktokId: "f", giftName: ["Rose", "GG", "Ice Cream Cone"][show.state.dancers.findIndex((d) => d.name === "alice_1")], diamonds: 1, count: 1 });
     adv(60_000); show.tick(); adv(3000); show.tick(); show.tick();
   }
   assert.deepEqual(prizes.map((p) => [p.streak, p.spins]), [[1, 0], [2, 0], [3, 1], [4, 1]]);
@@ -578,4 +580,41 @@ test("narrador: quien ya está y repite su usuario o pregunta su puesto recibe a
   assert.match(lineFor(reps[0]), /eva/);
 
   assert.equal(moodFor("winner").rate, "+12%");
+});
+
+test("5 bailarines: automático con más de autoFiveAt en la fila, manual desde el control; vuelve a 3 entre rondas", async () => {
+  const { show, adv } = make();
+  show.updateSettings({ autoFiveAt: 5, breakSeconds: 0, resultSeconds: 3 });
+  const names = ["alice_1", "bob", "carla", "dani", "eva", "fito", "gabi"];
+  for (const [i, n] of names.entries()) await chat(show, `t${i}`, n);
+  for (let i = 0; i < 6; i++) show.state.queue.push({ rid: 900 + i, name: `extra${i}`, display: `extra${i}`, tt: { id: `x${i}` }, joinedAt: 0, score: 0 });
+  show.action("start"); show.tick();
+  assert.equal(show.state.slots, 5, "fila de 10 > 5: modo 5");
+  assert.equal(show.snapshot().dancers.length, 5);
+  assert.equal(show.snapshot().gifts.slots.length, 5);
+  ready(show); show.tick();
+  assert.equal(show.state.phase, "round");
+  show.onGift({ tiktokId: "f", giftName: "Thumbs Up", diamonds: 1, count: 3 });
+  assert.equal(show.state.dancers[4].score, 3, "regalo propio del bailarín 5");
+  adv(60_000); show.tick();
+  assert.equal(show.state.result.winnerSlot, 4);
+  const champ = show.state.dancers[4].name;
+  show.updateSettings({ dancerMode: "3" });
+  adv(3000); show.tick();
+  assert.equal(show.state.slots, 3);
+  assert.equal(show.state.dancers.length, 3);
+  assert.equal(show.state.dancers[1].name, champ, "el ganador pasa al centro");
+});
+
+test("narrador: muchas formas de preguntar el puesto; la respuesta lleva el usuario y se juntan varias", async () => {
+  const { show } = make();
+  const reps = [];
+  show.on((k, e) => k === "repeat" && reps.push(e));
+  for (const [i, n] of ["alice_1", "bob", "carla", "dani", "eva"].entries()) await chat(show, `t${i}`, n);
+  for (const q of ["posicion?", "en q voy", "cuando me toca", "ya estoy?", "me anotaste?", "cuantos faltan", "y yo?", "my spot?"]) await chat(show, "t4", q);
+  await chat(show, "t4", "hola a todos");
+  assert.equal(reps.length, 8);
+  const { lineFor } = await import("../src/danceVoice.js");
+  for (let i = 0; i < 20; i++) assert.match(lineFor(reps[0]), /^eva,/);
+  assert.match(lineFor({ type: "repeat_many", items: [{ name: "eva", position: 2 }, { name: "dani", position: 1 }, { name: "bob", where: "dancer" }] }), /eva, puesto 2\. dani, puesto 1\. bob, ya estás bailando\./);
 });

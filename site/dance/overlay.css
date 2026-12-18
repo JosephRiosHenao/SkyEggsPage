@@ -232,3 +232,18 @@ body { font-family: var(--body); font-weight: 800; color: #fff; -webkit-font-smo
 /* Ronda sin empezar: se oculta la barra de puntos (solo queda el letrero) */
 .top > * { transition: opacity .4s, transform .4s; }
 .top.is-idle .top__names, .top.is-idle .top__bar, .top.is-idle .top__under, .top.is-idle .top__foot { opacity: 0; transform: translateY(-12px); pointer-events: none; }
+/* Bailarines 4 y 5 (modo de 5) */
+:root { --green-d: #1f9e4a; --purple: #a46bff; --purple-d: #6a32c9; --purple-l: #e6d6ff; }
+.name--green { color: #d6ffe1; } .name--green .name__img { border-color: var(--green); }
+.name--purple { color: var(--purple-l); } .name--purple .name__img { border-color: var(--purple); }
+.seg--green { background: linear-gradient(180deg, #b8ffca, #3fd46d 55%, var(--green-d)); }
+.seg--purple { background: linear-gradient(180deg, #d6c2ff, var(--purple) 55%, var(--purple-d)); }
+.grp--green .grp__gift { box-shadow: 0 0 0 2px var(--green), 0 0 12px var(--green); }
+.grp--purple .grp__gift { box-shadow: 0 0 0 2px var(--purple), 0 0 12px var(--purple); }
+.spark--purple { background: #f1e8ff; box-shadow: 0 0 8px var(--purple); }
+.flash--green { box-shadow: 0 0 0 3px var(--green), 0 0 26px var(--green); } .flash--purple { box-shadow: 0 0 0 3px var(--purple), 0 0 26px var(--purple); }
+.top [hidden] { display: none !important; }
+.top--five .top__names, .top--five .top__under { grid-template-columns: repeat(5, 1fr); gap: calc(var(--u) * 1); }
+.top--five .name { font-size: calc(var(--u) * 3.1); justify-content: center; text-align: center; flex-direction: column; }
+.top--five .name .name__txt { align-items: center; }
+.top--five .grp { font-size: calc(var(--u) * 6.5); justify-content: center; }

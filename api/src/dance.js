@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 
 const USERNAME_RE = /^@?([A-Za-z0-9_]{3,20})$/;
 const ANIM_RE = /^\d{1,20}$/;
-const SLOTS = 3;
+const SLOTS = 5;              // puestos que existen (Dancer1..Dancer5); se usan 3 o 5 (state.slots)
 const FEED_MAX = 60;
 const LOAD_TIMEOUT_MS = 25_000;      // el juego tiene este tiempo para cargar un avatar
 const GAME_ALIVE_MS = 20_000;        // sin poll en este tiempo = juego desconectado
@@ -26,7 +26,11 @@ export const DEFAULTS = Object.freeze({
   vacateMode: "keep",
   queueMax: 100,
   // Un regalo de 1 moneda por bailarín (Dancer1, Dancer2, Dancer3). Se comparan por nombre (sin mayúsculas) o id.
-  slotGifts: [{ name: "Rose", id: "" }, { name: "GG", id: "" }, { name: "Ice Cream Cone", id: "" }],
+  slotGifts: [{ name: "Rose", id: "" }, { name: "GG", id: "" }, { name: "Ice Cream Cone", id: "" }, { name: "TikTok", id: "" }, { name: "Thumbs Up", id: "" }],
+  // Cuántos bailan: "3", "5" o "auto" (5 cuando la fila pasa de autoFiveAt; vuelve a 3 cuando baja del 60 %).
+  // El cambio se aplica entre rondas.
+  dancerMode: "auto",
+  autoFiveAt: 100,
   bumpGift: { name: "Finger Heart", id: "" },   // prioridad: pasa delante de todos los que no donaron (detrás de otros con prioridad)
   frontGift: { name: "Hand Heart", id: "" },
   clearGift: { name: "Capybara", id: "" },      // vacía la fila (30 monedas); quien lo dona, si estaba en la fila, queda primero    // pasa al primer puesto de la fila (el dueño elige el regalo, p. ej. uno de 10 monedas)
@@ -69,6 +73,10 @@ export const DEFAULTS = Object.freeze({
   syncOffsetMs: 0,       // ajuste fino de la música respecto al juego (+ = música más tarde)
   overlayKey: "",
 });
+
+// Íconos de los regalos subidos a Roblox (el juego los pone encima del nombre de cada bailarín).
+// Clave: nombre del regalo en minúsculas. Regalo nuevo = subir su ícono y añadirlo aquí.
+const GIFT_RBX = { "rose": 79750293731441, "gg": 110908302490330, "ice cream cone": 94043535191321, "tiktok": 116993791035210, "thumbs up": 99021779245891 };
 
 const clampInt = (v, lo, hi, def) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def; };
 const cleanText = (v, max) => (typeof v === "string" ? v.normalize("NFKC").replace(/[\u0000-\u001f]/g, "").trim().slice(0, max) : "");
@@ -138,9 +146,9 @@ export const trendChoreo = (t) => (t.choreo.length ? t.choreo
 // Cámara del juego (la mueve el cliente de Roblox). calm = director suave (casi siempre planos abiertos y
 // enfoques medidos: empate, DJ a mitad de ronda, bailarín que entra); auto = director dinámico (cambia de plano solo);
 // manual = el plano que elige el dueño. reactive = planos automáticos al cambiar el DJ, el líder o al ganar.
-export const SHOTS = ["wide", "dj", "leader", "d1", "d2", "d3", "orbit", "low", "dolly", "sweep", "custom"];
-export const CAM_TARGETS = ["stage", "dj", "leader", "d1", "d2", "d3"];
-export const CAM_CUES = ["dj", "leader", "winner", "round", "shake", "punch", "spin", "d1", "d2", "d3"];
+export const SHOTS = ["wide", "dj", "leader", "d1", "d2", "d3", "d4", "d5", "orbit", "low", "dolly", "sweep", "custom"];
+export const CAM_TARGETS = ["stage", "dj", "leader", "d1", "d2", "d3", "d4", "d5"];
+export const CAM_CUES = ["dj", "leader", "winner", "round", "shake", "punch", "spin", "d1", "d2", "d3", "d4", "d5"];
 export const CAMERA_DEFAULTS = Object.freeze({ mode: "calm", shot: "wide", target: "stage", yaw: 0, pitch: 12, dist: 12, height: 0, fov: 60, zoom: 1, smooth: 0.6, every: 8, reactive: true });
 export function cleanCamera(c, base = CAMERA_DEFAULTS) {
   const v = { ...base, ...(c || {}) };
@@ -174,7 +182,9 @@ export function cleanSettings(input, base = DEFAULTS) {
       return out;
     })(),
     queueMax: clampInt(s.queueMax ?? base.queueMax, 5, 500, DEFAULTS.queueMax),
-    slotGifts: [0, 1, 2].map((i) => cleanGift((s.slotGifts || [])[i] ?? base.slotGifts[i], base.slotGifts[i] || DEFAULTS.slotGifts[i])),
+    slotGifts: [0, 1, 2, 3, 4].map((i) => cleanGift((s.slotGifts || [])[i] ?? (base.slotGifts || [])[i] ?? DEFAULTS.slotGifts[i], (base.slotGifts || [])[i] || DEFAULTS.slotGifts[i])),
+    dancerMode: ["3", "5", "auto"].includes(String(s.dancerMode ?? base.dancerMode)) ? String(s.dancerMode ?? base.dancerMode) : "auto",
+    autoFiveAt: clampInt(s.autoFiveAt ?? base.autoFiveAt ?? DEFAULTS.autoFiveAt, 5, 1000, DEFAULTS.autoFiveAt),
     bumpGift: cleanGift(s.bumpGift ?? base.bumpGift, base.bumpGift),
     frontGift: cleanGift(s.frontGift ?? base.frontGift, base.frontGift),
     clearGift: cleanGift(s.clearGift ?? base.clearGift ?? DEFAULTS.clearGift, base.clearGift || DEFAULTS.clearGift),
@@ -212,7 +222,13 @@ export function cleanSettings(input, base = DEFAULTS) {
 }
 
 // Preguntas por el turno: "¿en qué puesto voy?", "¿cuándo me toca?", "¿ya estoy en la fila?".
-const ASK_RE = /(puesto|turno|fila|en la lista|me toca|cuando (entro|bailo|salgo)|cu[aá]nto falta|ya estoy|estoy anotad|position|queue|my turn)/i;
+const ASK_RE = new RegExp([
+  "puesto", "posici[oó]n", "lugar", "turno", "fila", "lista", "cola", "n[uú]mero", "#\s*\d",
+  "me toca", "toca a m[ií]", "me tocar[aá]", "mi turno", "cu[aá]ndo (entro|bailo|salgo|me toca|paso|voy)", "cu[aá]nto falta", "falta mucho", "falta poco",
+  "en (qu[eé]|q) (voy|puesto|lugar|n[uú]mero)", "q puesto", "que puesto", "ya estoy", "estoy (en|dentro|anotad|apuntad|inscrit)", "sigo (en|esperando)",
+  "me (anotaste|agregaste|pusiste|apuntaste|metiste|registraste)", "qued[eé]", "y yo", "yo cu[aá]ndo", "a qu[eé] hora", "cu[aá]ntos faltan", "cu[aá]ntos hay",
+  "position", "my spot", "my turn", "queue", "am i in", "in line", "when (do|will|is) i", "how long",
+].join("|"), "i");
 
 // Palabras que la gente escribe sola en el chat y casi seguro no son su usuario (aunque exista una
 // cuenta de Roblox con ese nombre). Español, inglés y portugués; todo en minúsculas.
@@ -309,7 +325,9 @@ export class DanceShow {
       running: Boolean(st.running),
       phase: st.phase || "off",
       paused: st.paused || null,          // { at, remainingMs } mientras está en pausa
-      dancers: Array.isArray(st.dancers) && st.dancers.length === SLOTS ? st.dancers : [null, null, null],
+      // Un puesto por bailarín en uso: 3 o 5 (slots).
+      dancers: Array.from({ length: st.slots === 5 ? 5 : 3 }, (_, i) => (Array.isArray(st.dancers) ? st.dancers[i] || null : null)),
+      slots: st.slots === 5 ? 5 : 3,
       queue: Array.isArray(st.queue) ? st.queue : [],
       round: st.round || { n: 0, id: null, startedAt: 0, endsAt: 0 },
       result: st.result || null,          // { winnerSlot, endsAt, prize }
@@ -408,6 +426,35 @@ export class DanceShow {
     });
   }
 
+  // ---------- puestos (3 o 5) ----------
+  idx() { return Array.from({ length: this.state.slots }, (_, i) => i); }
+  targetSlots() {
+    const m = this.settings.dancerMode;
+    if (m === "3" || m === "5") return Number(m);
+    const q = this.state.queue.length;
+    const at = this.settings.autoFiveAt;
+    return this.state.slots === 5 ? (q >= Math.floor(at * 0.6) ? 5 : 3) : (q > at ? 5 : 3);
+  }
+  // Cambia entre 3 y 5 bailarines (solo fuera de la ronda). Al bajar a 3, el 4 y el 5 vuelven al inicio de la fila.
+  applyMode() {
+    const st = this.state;
+    if (st.phase === "round" || st.phase === "result" || (st.phase === "paused" && st.paused?.from !== "waiting")) return false;
+    const want = this.targetSlots();
+    if (want === st.slots) return false;
+    if (want < st.slots) {
+      const back = st.dancers.slice(want).filter(Boolean).map((d) => ({ ...d, score: 0, scoreAt: 0, state: undefined, loadingSince: undefined }));
+      st.dancers.length = want;
+      st.queue.unshift(...back.filter((d) => !d.auto));
+    } else {
+      while (st.dancers.length < want) st.dancers.push(null);
+    }
+    st.slots = want;
+    this.fillSlots();
+    this.recomputeDj();
+    this.changed({ type: "mode", slots: want });
+    return true;
+  }
+
   // ---------- lectura ----------
   everyone() { return [...this.state.dancers.filter(Boolean), ...this.state.queue]; }
   findByTiktok(id) { return this.everyone().find((e) => e.tt?.id === id) || null; }
@@ -422,7 +469,8 @@ export class DanceShow {
   gameAlive() { return this.now() - this.gameSeenAt < GAME_ALIVE_MS; }
 
   poses() {
-    const { phase, dancers, result } = this.state;
+    const { phase, result } = this.state;
+    const dancers = this.state.dancers.slice(0, this.state.slots);
     // Final: ganador celebra y los demás pierden; en empate los empatados bailan y el resto, triste.
     if (phase === "result" && result) {
       if (result.winnerSlot != null) return dancers.map((d, i) => (d ? (i === result.winnerSlot ? "win" : "lose") : null));
@@ -498,11 +546,12 @@ export class DanceShow {
       // Coreografías (tramos de emotes) de la canción del líder y la de empate; el juego las baila.
       choreo: { lead: s.music.choreo || [], tie: s.tieMusic.choreo || [], trend: this.currentTrend() ? trendChoreo(this.currentTrend()) : [], fade: (st.musicKey || "").startsWith("trend:") ? this.currentTrend()?.fade ?? s.fadeSeconds : s.fadeSeconds,
         preload: [...new Set(s.trends.filter(trendReady).flatMap((t) => trendChoreo(t).map((g) => g.anim)))] },
-      dancers: st.dancers.map((d, i) => (d ? { ...this.publicEntry(d, i), pose: poses[i] } : null)),
+      slots: st.slots,
+      dancers: st.dancers.slice(0, st.slots).map((d, i) => (d ? { ...this.publicEntry(d, i), pose: poses[i] } : null)),
       queue: st.queue.map((e) => this.publicEntry(e)),
       dj: st.dj,
       result: st.result ? { winnerSlot: st.result.winnerSlot, winner: st.result.winner || null, prize: st.result.prize || 0, endsAt: st.result.endsAt, dethroned: st.result.dethroned || null } : null,
-      gifts: { slots: s.slotGifts.map((g) => this.giftView(g)), bump: this.giftView(s.bumpGift), front: this.giftView(s.frontGift), clear: this.giftView(s.clearGift) },
+      gifts: { slots: s.slotGifts.slice(0, st.slots).map((g) => ({ ...this.giftView(g), rbx: GIFT_RBX[String(g.name || "").toLowerCase()] || null })), bump: this.giftView(s.bumpGift), front: this.giftView(s.frontGift), clear: this.giftView(s.clearGift) },
       game: { alive: this.gameAlive() },
       tiktok: { state: this.tiktok.state, viewers: this.tiktok.viewers, user: s.tiktokUser },
     };
@@ -685,10 +734,11 @@ export class DanceShow {
     if (this.state.phase === "round" || this.state.phase === "result" || (this.state.phase === "paused" && this.state.paused?.from !== "waiting")) return false;
     let moved = false;
     // Los de relleno ceden su puesto a la gente de la fila.
-    for (let i = 0; i < SLOTS && this.state.queue.length > this.state.dancers.filter((d) => !d).length; i++) {
+    const n = this.state.slots;
+    for (let i = 0; i < n && this.state.queue.length > this.state.dancers.slice(0, n).filter((d) => !d).length; i++) {
       if (this.state.dancers[i]?.auto) { this.state.dancers[i] = null; moved = true; }
     }
-    for (let i = 0; i < SLOTS; i++) {
+    for (let i = 0; i < n; i++) {
       if (this.state.dancers[i] || !this.state.queue.length) continue;
       const e = this.state.queue.shift();
       this.state.dancers[i] = { ...e, score: 0, scoreAt: 0, state: "loading", loadingSince: this.now() };
@@ -720,7 +770,7 @@ export class DanceShow {
     let effect = null;
     const s = this.settings;
     const st = this.state;
-    const slot = s.slotGifts.findIndex((g) => giftMatches(g, gift));
+    const slot = s.slotGifts.slice(0, st.slots).findIndex((g) => giftMatches(g, gift));
     if (slot >= 0 && st.phase === "round" && st.dancers[slot]) {
       const d = st.dancers[slot];
       const points = s.pointsMode === "count" ? n : coins;
@@ -916,7 +966,7 @@ export class DanceShow {
         return { ok: true, camera: st.camera };
       case "camCue": {
         const type = String(args.type || "");
-        if (!this.cue(type, { slot: args.slot == null ? null : clampInt(args.slot, 0, 2, 0), ms: args.ms })) return { ok: false, error: "bad_cue" };
+        if (!this.cue(type, { slot: args.slot == null ? null : clampInt(args.slot, 0, SLOTS - 1, 0), ms: args.ms })) return { ok: false, error: "bad_cue" };
         this.changed();
         return { ok: true };
       }
@@ -972,7 +1022,7 @@ export class DanceShow {
       case "fakeGift": {
         // En un live real no: saldría en pantalla como un regalo que nadie mandó (interacción falsa para TikTok).
         if (this.tiktok.state === "live") return { ok: false, error: "live_on" };
-        const slot = clampInt(args.slot, 0, 2, 0);
+        const slot = clampInt(args.slot, 0, this.state.slots - 1, 0);
         if (st.phase !== "round") return { ok: false, error: "no_round" };
         const g = this.settings.slotGifts[slot];
         const info = this.giftView(g);
@@ -982,7 +1032,7 @@ export class DanceShow {
       // Puntos del dueño a un bailarín (también en live): solo mueve la barra. No sale como regalo ni
       // como donador (no aparenta una donación que nadie hizo).
       case "addPoints": {
-        const slot = clampInt(args.slot, 0, 2, 0);
+        const slot = clampInt(args.slot, 0, this.state.slots - 1, 0);
         const d = st.dancers[slot];
         if (st.phase !== "round" || !d) return { ok: false, error: "no_round" };
         const n = clampInt(args.points, -100_000, 100_000, 1);
@@ -1021,7 +1071,7 @@ export class DanceShow {
     const st = this.state;
     if (!st.running || st.phase !== "waiting") return false;
     if (st.nextStartAt && this.now() < st.nextStartAt) return false;   // pausa entre rondas
-    if (!st.dancers.every((d) => d && d.state === "ready")) return false;
+    if (!st.dancers.slice(0, st.slots).every((d) => d && d.state === "ready")) return false;
     const now = this.now();
     // Si el campeón ya no está en el escenario (lo quitaron o se fue), la cuenta vuelve a 1.
     if (st.champion && !st.dancers.some((d) => d?.rid === st.champion.rid)) { st.champion = null; st.nextRound = 1; }
@@ -1044,7 +1094,7 @@ export class DanceShow {
     const now = this.now();
     // Ganador: el único con más puntos. Si dos o tres terminan iguales (o nadie donó) es EMPATE:
     // no hay ganador ni premio, y los empatados solo siguen si no hay nadie en la fila (ver rotate).
-    const present = [0, 1, 2].filter((i) => st.dancers[i]);
+    const present = this.idx().filter((i) => st.dancers[i]);
     const max = Math.max(0, ...present.map((i) => st.dancers[i].score || 0));
     const top = present.filter((i) => (st.dancers[i].score || 0) === max);
     const winnerSlot = max > 0 && top.length === 1 ? top[0] : null;
@@ -1097,7 +1147,7 @@ export class DanceShow {
     const ws = st.result?.winnerSlot;
     const tied = new Set(ws == null ? st.result?.tied || [] : []);
     const byScore = (a, b) => (st.dancers[a].score || 0) - (st.dancers[b].score || 0) || (st.dancers[a].joinedAt || 0) - (st.dancers[b].joinedAt || 0);
-    const losers = [0, 1, 2].filter((i) => st.dancers[i] && i !== ws && !tied.has(i)).sort(byScore);
+    const losers = this.idx().filter((i) => st.dancers[i] && i !== ws && !tied.has(i)).sort(byScore);
     const tiedOut = [...tied].filter((i) => st.dancers[i]).sort((a, b) => (st.dancers[a].joinedAt || 0) - (st.dancers[b].joinedAt || 0));
     let queueLeft = st.queue.length;
     // Perdedores: salen; si no hay a quién meter y está activado "keepLosersIfNoQueue", siguen.
@@ -1105,18 +1155,20 @@ export class DanceShow {
     const losersOut = this.settings.vacateMode === "mannequin" || !this.settings.keepLosersIfNoQueue ? losers : losers.slice(0, Math.min(losers.length, queueLeft));
     queueLeft = Math.max(0, queueLeft - losersOut.length);
     // Modo maniquí y nadie donó (sin ganador ni puntos): salen los 3 y quedan 3 maniquíes.
-    const nobodyScored = [0, 1, 2].every((i) => !st.dancers[i] || !(st.dancers[i].score > 0));
+    const nobodyScored = this.idx().every((i) => !st.dancers[i] || !(st.dancers[i].score > 0));
     const leaving = this.settings.vacateMode === "mannequin" && ws == null && nobodyScored
-      ? [0, 1, 2].filter((i) => st.dancers[i])
+      ? this.idx().filter((i) => st.dancers[i])
       : [...losersOut, ...tiedOut.slice(0, queueLeft)];
     const gone = [];
     for (const i of leaving) { gone.push(this.publicEntry(st.dancers[i], i)); st.dancers[i] = null; }
+    // El ganador pasa al puesto 2 (el del centro, el que más se ve).
+    if (ws != null && ws !== 1 && st.dancers[ws]) [st.dancers[1], st.dancers[ws]] = [st.dancers[ws], st.dancers[1]];
     for (const d of st.dancers) if (d) { d.score = 0; d.scoreAt = 0; }
     st.result = null;
     st.phase = "waiting";
     // Pausa antes de la siguiente ronda (nunca arranca de golpe); la cuenta sale en pantalla.
     st.nextStartAt = this.settings.autoNext ? this.now() + this.settings.breakSeconds * 1000 : 0;
-    this.fillSlots();
+    this.applyMode() || this.fillSlots();
     this.changed({ type: "rotate", gone, nextStartAt: st.nextStartAt });
   }
 
@@ -1133,6 +1185,7 @@ export class DanceShow {
       if (!this.gameAlive() && now - (d.loadingSince || 0) > 3000) this.gameLoaded({ rid: d.rid, ok: true });
       else if (this.gameAlive() && now - (d.loadingSince || 0) > LOAD_TIMEOUT_MS) this.gameLoaded({ rid: d.rid, ok: false, reason: "timeout" });
     }
+    if (st.running && st.phase === "waiting") this.applyMode();
     this.autoFillTick(now);
     this.spotlightTick(now);
     // Hace rato que nadie nuevo escribe su usuario: las pantallas lo piden (cada promptSeconds).
@@ -1150,8 +1203,8 @@ export class DanceShow {
   autoFillTick(now) {
     const st = this.state;
     const a = this.settings.autoFill;
-    const present = st.dancers.filter(Boolean).length;
-    const waiting = a.enabled && st.running && st.phase === "waiting" && !st.queue.length && present > 0 && present < SLOTS;
+    const present = st.dancers.slice(0, st.slots).filter(Boolean).length;
+    const waiting = a.enabled && st.running && st.phase === "waiting" && !st.queue.length && present > 0 && present < st.slots;
     if (!waiting) { this.fillSince = 0; return; }
     if (!this.fillSince) this.fillSince = now;
     if (now - this.fillSince < a.seconds * 1000 || now - this.lastJoinAt < a.seconds * 1000 || this.filling) return;
@@ -1181,7 +1234,7 @@ export class DanceShow {
       user = await this.lookupUser(name).catch(() => null);
     }
     const st = this.state;
-    const slot = st.dancers.findIndex((d) => !d);
+    const slot = st.dancers.slice(0, st.slots).findIndex((d) => !d);
     if (!user || slot < 0 || st.phase !== "waiting" || st.queue.length || this.findByRoblox(user.userId)) return false;
     st.dancers[slot] = { rid: user.userId, name: user.name, display: user.displayName || user.name, avatar: user.avatar || null, tt: { id: `auto:${user.userId}`, nick: "", avatar: null },
       joinedAt: this.now(), score: 0, scoreAt: 0, auto: true, state: "loading", loadingSince: this.now() };
@@ -1203,7 +1256,7 @@ export class DanceShow {
     const poses = this.poses();
     // Una sola vez por bailarín en cada ronda, por turnos.
     this.spotDone = this.spotDone || new Set();
-    const can = [0, 1, 2].filter((i) => st.dancers[i] && poses[i] === "dance" && !this.spotDone.has(st.dancers[i].rid));
+    const can = this.idx().filter((i) => st.dancers[i] && poses[i] === "dance" && !this.spotDone.has(st.dancers[i].rid));
     if (!can.length) return;
     const slot = can[0];
     this.spotDone.add(st.dancers[slot].rid);

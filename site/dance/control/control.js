@@ -3,7 +3,7 @@
   const { connect, musicPlayer, el, fmtTime } = window.Dance;
   const $ = (id) => document.getElementById(id);
   const app = $("app");
-  const SLOT_NAMES = ["Dancer1 (rosa)", "Dancer2 (azul)", "Dancer3 (naranja)"];
+  const SLOT_NAMES = ["Dancer1 (rosa)", "Dancer2 (azul, centro)", "Dancer3 (naranja)", "Dancer4 (verde, modo 5)", "Dancer5 (morado, modo 5)"];
   const PHASE = { off: "Apagado", waiting: "Esperando bailarines", round: "Ronda en curso", result: "Anunciando ganador", paused: "En pausa" };
   const TT_STATE = { off: ["Sin conectar", "bad"], connecting: ["Conectando…", "warn"], live: ["En vivo", "ok"], offline: ["No está en vivo", "warn"], error: ["Error", "bad"] };
   let S = null;            // último estado
@@ -247,6 +247,11 @@
       el("label", { class: "check" }, ui.showPrize = check({ checked: st.showPrize !== false }), " El anuncio del ganador dice que su premio lo espera en Huevos del Cielo (nunca se liga a donar)"),
       el("label", { class: "check" }, ui.autoNext, " Empezar la siguiente ronda sola"),
       el("label", { class: "check" }, ui.keepLosers, " Si la fila está vacía, los perdedores siguen bailando"),
+      field("Bailarines en la pista", ui.dancerMode = el("select", { class: "input" },
+        el("option", { value: "auto" }, "Automático: 5 si la fila es muy larga, si no 3"),
+        el("option", { value: "3" }, "Siempre 3"),
+        el("option", { value: "5" }, "Siempre 5")), "El cambio se aplica entre rondas (nunca a mitad de una). Al volver a 3, el 4 y el 5 pasan al inicio de la fila."),
+      field("Modo automático: 5 bailarines desde (personas en la fila)", ui.autoFiveAt = input({ type: "number", min: "5", max: "1000", value: String(st.autoFiveAt ?? 100) }), "Vuelve a 3 cuando la fila baja del 60 % de este número."),
       field("Al terminar la ronda sin nadie en la fila", ui.vacate = el("select", { class: "input" },
         el("option", { value: "keep" }, "Se quedan los 3 bailando (como antes)"),
         el("option", { value: "mannequin" }, "Se queda el ganador; los otros 2 salen y queda un maniquí «¡Escribe tu usuario!»")),
@@ -258,6 +263,7 @@
       el("div", { class: "row" }, field("Cada (s) de empate", ui.spEvery = input({ type: "number", min: "10", max: "300", value: String(st.spotlight?.every ?? 25) })),
         field("Dura (s)", ui.spSec = input({ type: "number", min: "3", max: "30", value: String(st.spotlight?.seconds ?? 8) }))));
     ui.vacate.value = st.vacateMode || "keep";
+    ui.dancerMode.value = st.dancerMode || "auto";
     // Narrador (voz Edge-TTS, Gonzalo): suena en la pantalla de audio y baja un poco la música mientras habla.
     const nCheck = (key, label) => { const c = check({ checked: (st.narrator || {})[key] !== false }); ui[`n${key[0].toUpperCase()}${key.slice(1)}`] = c; return el("label", { class: "check" }, c, ` ${label}`); };
     ui.nOn = check({ checked: st.narrator?.enabled !== false });
@@ -342,7 +348,8 @@
   // Planos y efectos del juego. Clic en un plano = modo manual con ese plano. Teclas: 1-9/0 planos,
   // C director suave, A director dinámico, S sacudida, Z golpe de zoom, X giro (si no estás escribiendo).
   const SHOT_LIST = [["wide", "🌄", "General"], ["leader", "🔥", "El que gana"], ["dj", "🎧", "DJ"], ["d1", "💗", "Bailarín 1"], ["d2", "💙", "Bailarín 2"], ["d3", "🧡", "Bailarín 3"],
-    ["orbit", "🌀", "Órbita"], ["sweep", "↔️", "Barrido"], ["dolly", "🎞️", "Acercamiento"], ["low", "🦶", "Contrapicado"], ["custom", "🕹️", "Libre"]];
+    ["orbit", "🌀", "Órbita"], ["sweep", "↔️", "Barrido"], ["dolly", "🎞️", "Acercamiento"], ["low", "🦶", "Contrapicado"], ["custom", "🕹️", "Libre"],
+    ["d4", "💚", "Bailarín 4"], ["d5", "💜", "Bailarín 5"]];
   const camButtons = [];
   const dayButtons = [];
   const camInputs = {};
@@ -403,7 +410,7 @@
     const reactive = check({});
     reactive.addEventListener("change", () => sendCamera({ reactive: reactive.checked }, true));
     camInputs.reactive = reactive;
-    const target = el("select", { class: "input" }, ...[["stage", "Escenario"], ["leader", "El que gana"], ["dj", "DJ"], ["d1", "Bailarín 1"], ["d2", "Bailarín 2"], ["d3", "Bailarín 3"]].map(([v, l]) => el("option", { value: v }, l)));
+    const target = el("select", { class: "input" }, ...[["stage", "Escenario"], ["leader", "El que gana"], ["dj", "DJ"], ["d1", "Bailarín 1"], ["d2", "Bailarín 2"], ["d3", "Bailarín 3"], ["d4", "Bailarín 4"], ["d5", "Bailarín 5"]].map(([v, l]) => el("option", { value: v }, l)));
     target.addEventListener("change", () => sendCamera({ target: target.value, mode: "manual", shot: "custom" }, true));
     camInputs.target = target;
     const free = (k, label, min, max, step, unit) => {
@@ -495,6 +502,7 @@
       dances: Object.fromEntries(Object.entries(ui.dances).map(([k, i]) => [k, i.value.trim()])),
       ...Object.fromEntries(Object.entries(ui.tracks).map(([k, tr]) => [k, { url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000), gain: Number(tr.gain.value) || 1, beats: tr.beats, choreo: tr.choreo.value() }])),
       vacateMode: ui.vacate.value,
+      dancerMode: ui.dancerMode.value, autoFiveAt: Number(ui.autoFiveAt.value),
       autoFill: { enabled: ui.afOn.checked, seconds: Number(ui.afSec.value), favorites: ui.afFav.value },
       spotlight: { enabled: ui.spOn.checked, every: Number(ui.spEvery.value), seconds: Number(ui.spSec.value) },
       narrator: { enabled: ui.nOn.checked, volume: Number(ui.nVol.value), join: ui.nJoin.checked, gifts: ui.nGifts.checked, prompt: ui.nPrompt.checked, dj: ui.nDj.checked, winner: ui.nWinner.checked, round: ui.nRound.checked, welcome: ui.nWelcome.checked, spot: ui.nSpot.checked, welcomeSeconds: Number(ui.nWelcomeSec.value) },
@@ -853,7 +861,7 @@
     for (const e of (s.feed || [])) if (e.type === "gift" && e.gift?.giftName) seen.set(e.gift.giftName, e.gift);
     ui.recentGifts.replaceChildren(...[...seen.values()].reverse().slice(0, 12).map((g) => el("li", {},
       el("span", { class: "recent__name" }, g.icon ? el("img", { src: g.icon, alt: "", class: "ico" }) : null, `${g.giftName} · ${g.diamonds} 🪙 · id ${g.giftId || "?"}`),
-      ...[0, 1, 2].map((i) => btn(`→ D${i + 1}`, "btn--small", () => { ui.slotGifts[i].name.value = g.giftName; ui.slotGifts[i].id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); })),
+      ...[0, 1, 2, 3, 4].map((i) => btn(`→ D${i + 1}`, "btn--small", () => { ui.slotGifts[i].name.value = g.giftName; ui.slotGifts[i].id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); })),
       btn("→ ⬆️", "btn--small", () => { ui.bump.name.value = g.giftName; ui.bump.id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); }),
       btn("→ ⏩", "btn--small", () => { ui.front.name.value = g.giftName; ui.front.id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); }),
       btn("→ 🧹", "btn--small", () => { ui.clear.name.value = g.giftName; ui.clear.id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); }))));

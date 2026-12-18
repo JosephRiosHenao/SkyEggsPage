@@ -269,7 +269,7 @@ const MOODS = {
 };
 export function moodFor(type) {
   if (["winner", "clear", "round_start", "spot"].includes(type)) return MOODS.hype;
-  if (["prompt", "repeat", "djhow"].includes(type)) return MOODS.calm;
+  if (["prompt", "repeat", "repeat_many", "djhow"].includes(type)) return MOODS.calm;
   return MOODS.warm;
 }
 
@@ -311,13 +311,23 @@ export function lineFor(e) {
     }
     // Ya estaba en la fila y lo vuelve a escribir (o pregunta su puesto): tranquilizarlo, sin regañar.
     case "repeat": {
-      const n = spoken(e.entry?.display || e.entry?.name);
-      if (e.where === "dancer") return fresh("repeat_dancer", [`${n}, ¡si ya estás bailando! Mírate ahí en la pista.`, `Tranquilo, ${n}, ya estás en la pista. ¡Disfruta!`, `${n}, tú ya estás bailando, eh. Ese de ahí eres tú.`]);
+      // Siempre con su usuario delante: escriben muchos a la vez y así queda claro a quién se le habla.
+      const n = spoken(e.entry?.name || e.entry?.display);
+      if (e.where === "dancer") return fresh("repeat_dancer", [`${n}, ¡si ya estás bailando! Mírate ahí en la pista.`, `${n}, tranquilo, ya estás en la pista. ¡Disfruta!`,
+        `${n}, tú ya estás bailando, eh. Ese de ahí eres tú.`, `${n}, ya estás arriba, en la pista. ¡Dale!`]);
       const p = e.position;
       return fresh("repeat_queue", [
-        `${n}, tranquilo, ya estás en la fila. Vas en el puesto ${p}.`, `Sí, ${n}, ya te tengo anotado. Puesto ${p}.`, `${n}, ya estás, no te preocupes. Eres el número ${p}.`,
-        `Ya estabas en la fila, ${n}. Puesto ${p}, ya casi.`, `${n}, no te me pierdo, eh. Estás en el puesto ${p}.`, `Calma, ${n}, que no se me olvida. Vas en el ${p}.`,
-        `${n}, ya estás en la lista. Te toca cuando pasen ${Math.max(0, p - 1)} más.`, `Sí, sí, ${n}, ya estás. Puesto ${p}. Paciencia, que ya llega.`]);
+        `${n}, tranquilo, ya estás en la fila. Vas en el puesto ${p}.`, `${n}, sí, ya te tengo anotado. Puesto ${p}.`, `${n}, ya estás, no te preocupes. Eres el número ${p}.`,
+        `${n}, ya estabas en la fila. Puesto ${p}, ya casi.`, `${n}, no te me pierdes, eh. Estás en el puesto ${p}.`, `${n}, calma, que no se me olvida. Vas en el ${p}.`,
+        `${n}, ya estás en la lista. Te toca cuando pasen ${Math.max(0, p - 1)} más.`, `${n}, sí, sí, ya estás. Puesto ${p}. Paciencia, que ya llega.`,
+        `${n}, todo bien, ya estás dentro. Número ${p} en la fila.`, `${n}, te veo, eh. Vas en el puesto ${p}.`]);
+    }
+    // Varios preguntan a la vez: una sola frase con cada usuario y su puesto.
+    case "repeat_many": {
+      const parts = (e.items || []).slice(0, 4).map((x) => (x.where === "dancer" ? `${spoken(x.name)}, ya estás bailando` : `${spoken(x.name)}, puesto ${x.position}`));
+      if (!parts.length) return null;
+      const intro = fresh("repeat_many", ["Ok, a ver, les digo a todos.", "Vamos por partes.", "Tranquilos, que ya están. Les cuento.", "Bueno, muchos preguntan, así que les digo:", "A ver, la fila va así."]);
+      return `${intro} ${parts.join(". ")}.`;
     }
     case "gifts": {
       const n = safeNick(e.nick);

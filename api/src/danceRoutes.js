@@ -47,6 +47,8 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
   }
   // Saludos: a cada persona UNA vez cada 6 h (aunque entre y salga del live), como mucho un saludo cada
   // welcomeSeconds y con 1 o 2 nombres (los más recientes que esperan). Nombres con groserías o ilegibles: no.
+  const replyBuf = new Map();     // respuestas de puesto esperando a juntarse
+  let replyTimer = null;
   const repeats = new Map();      // tiktokId → { count, last } (comentarios repetidos de quien ya está)
   const greeted = new Map();      // tiktokId → hora del saludo
   const waiting = new Map();      // tiktokId → nombre listo para decir
@@ -73,7 +75,18 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
       r.count++;
       const now = Date.now();
       const due = e.ask ? now - r.last > 60_000 : r.count >= 3 && now - r.last > 120_000;
-      if (due) { r.last = now; r.count = 0; narrate(e); }
+      if (due) {
+        r.last = now; r.count = 0;
+        // Se juntan las respuestas de 3 s: si preguntan varios, una sola frase con todos.
+        replyBuf.set(id, { name: e.entry?.name || e.entry?.display, where: e.where, position: e.position, e });
+        if (!replyTimer) replyTimer = setTimeout(() => {
+          const items = [...replyBuf.values()];
+          replyBuf.clear(); replyTimer = null;
+          if (items.length === 1) narrate(items[0].e);
+          else narrate({ type: "repeat_many", items }, { priority: true });
+        }, 3000);
+        replyTimer.unref?.();
+      }
       repeats.set(id, r);
       if (repeats.size > 2000) repeats.delete(repeats.keys().next().value);
       return;

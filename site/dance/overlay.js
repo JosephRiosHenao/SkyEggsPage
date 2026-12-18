@@ -8,7 +8,7 @@
   const stage = document.getElementById("stage");
   document.body.classList.add(`ov--${view}`);
   if (params.get("bg") === "1") document.body.classList.add("ov--bg");
-  const COLORS = ["pink", "blue", "orange"];
+  const COLORS = ["pink", "blue", "orange", "green", "purple"];   // bailarines 1..5 (4 y 5 solo en el modo de 5)
   const HOW = ["🎮 Escribe tu nombre de jugador en el chat para bailar", "💃 Bailan 3 a la vez · los demás esperan en la fila", "🔥 El más apoyado baila adelante", "🏆 Gana la ronda y defiende tu racha"];
   const has = (v) => view === "all" || view === v;
   let state = null;
@@ -33,7 +33,7 @@
     T.timer = el("div", { class: "top__timer" }, "00:00");
     T.dj = el("div", { class: "top__dj" });
     T.flash = el("div", { class: "top__flash" });
-    T.segs = [0, 1, 2].map((i) => {
+    T.segs = [0, 1, 2, 3, 4].map((i) => {
       const score = el("span", { class: "seg__score" }, "0");
       const combo = el("span", { class: "seg__combo" });
       const seg = el("div", { class: `seg seg--${COLORS[i]}` }, el("span", { class: "seg__shine" }), score, combo);
@@ -41,7 +41,7 @@
       T.bar.append(seg);
       return seg;
     });
-    T.cols = [0, 1, 2].map((i) => {
+    T.cols = [0, 1, 2, 3, 4].map((i) => {
       const img = el("img", { class: "name__img", alt: "" });
       const label = el("span", { class: "name__label" }, "—");
       const streak = el("span", { class: "name__streak" });
@@ -52,7 +52,7 @@
       return col;
     });
     // Debajo de cada bailarín: su regalo (ícono real) + sus 3 mayores donadores.
-    T.groups = [0, 1, 2].map((i) => {
+    T.groups = [0, 1, 2, 3, 4].map((i) => {
       const gift = el("span", { class: "grp__gift" });
       const donors = el("span", { class: "grp__donors" });
       // En un desempate, el que va atrás no se apaga: «¡AÚN EN JUEGO!» (sin pedir nada).
@@ -112,15 +112,19 @@
     // Antes de la ronda (esperando, off) solo queda el letrero: sin barra ni nombres, para que nadie
     // mande regalos creyendo que ya suman.
     T.root.classList.toggle("is-idle", !["round", "paused", "result"].includes(s.phase));
+    // 3 o 5 bailarines: los puestos 4 y 5 solo se ven en el modo de 5.
+    const n = s.dancers.length;
+    T.root.classList.toggle("top--five", n === 5);
+    for (let i = 0; i < 5; i++) { T.segs[i].hidden = i >= n; T.cols[i].hidden = i >= n; T.groups[i].hidden = i >= n; }
     const scores = s.dancers.map((d) => d?.score || 0);
     const total = scores.reduce((a, b) => a + b, 0);
     s.dancers.forEach((d, i) => {
       const seg = T.segs[i];
       const col = T.cols[i];
       const grp = T.groups[i];
-      seg.style.flexGrow = String(total > 0 ? 0.14 + 0.62 * (scores[i] / total) : 1 / 3);
+      seg.style.flexGrow = String(total > 0 ? 0.14 + 0.62 * (scores[i] / total) : 1 / n);
       countTo(seg.score, scores[i]);
-      col.label.textContent = d ? short(d.display || d.name, 12) : "Puesto libre";
+      col.label.textContent = d ? short(d.display || d.name, n === 5 ? 9 : 12) : "Puesto libre";
       col.title = d ? `${d.display} (@${d.name})` : "";
       if (d?.avatar) { col.img.src = d.avatar; col.img.hidden = false; } else col.img.hidden = true;
       col.streak.textContent = d?.champion ? `🔥x${d.champion}` : "";
