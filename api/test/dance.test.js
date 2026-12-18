@@ -221,9 +221,10 @@ test("ronda = racha del campeón: sube mientras defiende, vuelve a 1 al derrocar
   adv(61_000); show.tick();                       // gana alice_1 (campeona, 1 victoria)
   adv(6_000); show.tick(); ready(show); adv(6_000); show.tick();
   assert.equal(show.state.round.n, 2);
-  assert.equal(show.state.dancers[0].score, 0, "solo se reinicia el puntaje");
-  assert.equal(show.publicEntry(show.state.dancers[0]).top.length, 3, "la campeona conserva sus donadores");
-  show.onGift({ tiktokId: "f5", giftName: "Rose", diamonds: 1, count: 1 });
+  assert.equal(show.state.dancers[1].name, "alice_1", "la ganadora pasa al centro (puesto 2)");
+  assert.equal(show.state.dancers[1].score, 0, "solo se reinicia el puntaje");
+  assert.equal(show.publicEntry(show.state.dancers[1]).top.length, 3, "la campeona conserva sus donadores");
+  show.onGift({ tiktokId: "f5", giftName: "GG", diamonds: 1, count: 1 });
   adv(61_000); show.tick(); adv(6_000); show.tick(); ready(show); adv(6_000); show.tick();
   assert.equal(show.state.round.n, 3);
   assert.equal(show.state.champion.wins, 2);
@@ -268,7 +269,7 @@ test("ajustes: valores fuera de rango se corrigen y la clave del overlay se cons
   assert.match(s.overlayKey, /^[a-f0-9]{32}$/);
 });
 
-test("trends: cada ronda elige uno al azar; suena solo si alguien va ganando (empate = música de empate) y no se reinicia al cambiar el líder", async () => {
+test("trends: cada ronda elige uno al azar; suena solo si alguien va ganando (empate = música de empate) y vuelve a empezar al cambiar el líder", async () => {
   const { show, adv } = make();
   show.updateSettings({ resultSeconds: 3, breakSeconds: 0, trends: [
     { id: "a", title: "Trend A", url: "/api/dance/music/a.mp3", durationMs: 15_000, anim: "111" },
@@ -293,7 +294,7 @@ test("trends: cada ronda elige uno al azar; suena solo si alguien va ganando (em
   adv(1000);
   show.onGift({ tiktokId: "y", nick: "y", giftName: "GG", diamonds: 1, count: 2 });   // bob pasa adelante
   assert.deepEqual(show.poses(), ["back", "lead", "back"]);
-  assert.equal(show.state.loopEpoch, epoch, "cambia el líder pero el trend sigue");
+  assert.ok(show.state.loopEpoch > epoch, "cambia el líder: el trend empieza desde el principio");
   show.onGift({ tiktokId: "x", nick: "x", giftName: "Rose", diamonds: 1, count: 1 });   // 2-2: empate
   assert.equal(show.snapshot().music.mode, "tie", "en empate no suena el trend");
   assert.deepEqual(show.poses(), ["dance", "dance", "back"]);
@@ -338,7 +339,8 @@ test("racha: desde la victoria seguida nº streakSpinFrom el premio trae 1 tirad
   for (const [i, n] of ["alice_1", "bob", "carla"].entries()) await chat(show, `t${i}`, n);
   show.action("start"); ready(show);
   for (let r = 1; r <= 4; r++) {
-    show.onGift({ tiktokId: "f", giftName: "Rose", diamonds: 1, count: 1 });
+    // alice_1 gana siempre (desde la 2.ª ronda está en el centro: regalo GG).
+    show.onGift({ tiktokId: "f", giftName: ["Rose", "GG", "Ice Cream Cone"][show.state.dancers.findIndex((d) => d.name === "alice_1")], diamonds: 1, count: 1 });
     adv(60_000); show.tick(); adv(3000); show.tick(); show.tick();
   }
   assert.deepEqual(prizes.map((p) => [p.streak, p.spins]), [[1, 0], [2, 0], [3, 1], [4, 1]]);
@@ -461,8 +463,8 @@ test("narrador: frases sin pedir regalos y firma Sec-MS-GEC v2 de Edge-TTS", asy
   for (let i = 0; i < 30; i++) {
     lines.push(lineFor({ type: "join", where: "dancer", entry: { name: "bob" } }), lineFor({ type: "gifts", nick: "Fan", gift: "Rose", count: 2 }), lineFor({ type: "prompt" }));
   }
-  assert.ok(lines.every((l) => l && !/dona|regala|manda|env[ií]a|like|s[ií]gue/i.test(l)), "nunca pide regalos ni likes");
-  assert.match(lineFor({ type: "winner", entry: { name: "bob" }, wins: 3 }), /3 /);
+  assert.ok(lines.every((l) => l && !/dona|regala|manda|env[ií]a|like|s[ií]gue(me|nos)/i.test(l)), "nunca pide regalos ni likes");
+  assert.match(lineFor({ type: "winner", entry: { name: "bob" }, wins: 3 }), /3 |3./);
 });
 
 test("narrador: nombres de TikTok con groserías o ilegibles no se dicen; saludo con 1 o 2 nombres", async () => {
@@ -561,4 +563,58 @@ test("capibara: vacía la fila (quien lo dona, si estaba, se queda) y el narrado
   assert.equal(show.snapshot().gifts.clear.name, "Capybara");
   const { lineFor } = await import("../src/danceVoice.js");
   assert.match(lineFor({ type: "clear", nick: "Pedro", removed: 3 }), /Pedro/);
+});
+
+test("narrador: quien ya está y repite su usuario o pregunta su puesto recibe aviso (evento repeat)", async () => {
+  const { show } = make();
+  const reps = [];
+  show.on((k, e) => k === "repeat" && reps.push(e));
+  for (const [i, n] of ["alice_1", "bob", "carla", "dani", "eva"].entries()) await chat(show, `t${i}`, n);
+  await chat(show, "t4", "eva");
+  await chat(show, "t4", "¿en qué puesto voy?");
+  await chat(show, "t0", "alice_1");
+  assert.deepEqual(reps.map((r) => [r.where, r.position, r.ask]), [["queue", 2, false], ["queue", 2, true], ["dancer", null, false]]);
+  await chat(show, "t9", "¿cuándo me toca?");
+  assert.equal(reps.length, 3, "no está en la fila: nada");
+  const { lineFor, moodFor } = await import("../src/danceVoice.js");
+  assert.match(lineFor(reps[0]), /eva/);
+
+  assert.equal(moodFor("winner").rate, "+12%");
+});
+
+test("5 bailarines: automático con más de autoFiveAt en la fila, manual desde el control; vuelve a 3 entre rondas", async () => {
+  const { show, adv } = make();
+  show.updateSettings({ autoFiveAt: 5, breakSeconds: 0, resultSeconds: 3 });
+  const names = ["alice_1", "bob", "carla", "dani", "eva", "fito", "gabi"];
+  for (const [i, n] of names.entries()) await chat(show, `t${i}`, n);
+  for (let i = 0; i < 6; i++) show.state.queue.push({ rid: 900 + i, name: `extra${i}`, display: `extra${i}`, tt: { id: `x${i}` }, joinedAt: 0, score: 0 });
+  show.action("start"); show.tick();
+  assert.equal(show.state.slots, 5, "fila de 10 > 5: modo 5");
+  assert.equal(show.snapshot().dancers.length, 5);
+  assert.equal(show.snapshot().gifts.slots.length, 5);
+  ready(show); show.tick();
+  assert.equal(show.state.phase, "round");
+  show.onGift({ tiktokId: "f", giftName: "Thumbs Up", diamonds: 1, count: 3 });
+  assert.equal(show.state.dancers[4].score, 3, "regalo propio del bailarín 5");
+  adv(60_000); show.tick();
+  assert.equal(show.state.result.winnerSlot, 4);
+  const champ = show.state.dancers[4].name;
+  show.updateSettings({ dancerMode: "3" });
+  adv(3000); show.tick();
+  assert.equal(show.state.slots, 3);
+  assert.equal(show.state.dancers.length, 3);
+  assert.equal(show.state.dancers[1].name, champ, "el ganador pasa al centro");
+});
+
+test("narrador: muchas formas de preguntar el puesto; la respuesta lleva el usuario y se juntan varias", async () => {
+  const { show } = make();
+  const reps = [];
+  show.on((k, e) => k === "repeat" && reps.push(e));
+  for (const [i, n] of ["alice_1", "bob", "carla", "dani", "eva"].entries()) await chat(show, `t${i}`, n);
+  for (const q of ["posicion?", "en q voy", "cuando me toca", "ya estoy?", "me anotaste?", "cuantos faltan", "y yo?", "my spot?"]) await chat(show, "t4", q);
+  await chat(show, "t4", "hola a todos");
+  assert.equal(reps.length, 8);
+  const { lineFor } = await import("../src/danceVoice.js");
+  for (let i = 0; i < 20; i++) assert.match(lineFor(reps[0]), /^eva,/);
+  assert.match(lineFor({ type: "repeat_many", items: [{ name: "eva", position: 2 }, { name: "dani", position: 1 }, { name: "bob", where: "dancer" }] }), /eva, puesto 2\. dani, puesto 1\. bob, ya estás bailando\./);
 });

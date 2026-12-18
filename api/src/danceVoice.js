@@ -183,15 +183,18 @@ export function createVoice({ dir, log = console, synth = synthesize }) {
     dir,
     status,
     // Devuelve la ruta pública del mp3 o null si no se pudo (el show sigue sin voz).
-    say(text) {
-      const name = `${createHash("sha256").update(`${VOICE}|${text}`).digest("hex").slice(0, 24)}.mp3`;
+    // mood = { rate, pitch } (tono de la frase, ver moodFor); entra en el nombre del archivo.
+    say(text, mood = null) {
+      const rate = mood?.rate || "+8%";
+      const pitch = mood?.pitch || "+0Hz";
+      const name = `${createHash("sha256").update(`${VOICE}|${rate}|${pitch}|${text}`).digest("hex").slice(0, 24)}.mp3`;
       const path = join(dir, name);
       if (existsSync(path)) return Promise.resolve(`/api/dance/voice/${name}`);
       if (Date.now() < pausedUntil) return Promise.resolve(null);
       const job = chain.then(async () => {
         if (existsSync(path)) return `/api/dance/voice/${name}`;
         try {
-          const mp3 = await synth(text);
+          const mp3 = await synth(text, { rate, pitch });
           mkdirSync(dir, { recursive: true });
           writeFileSync(path, mp3);
           failures = 0;
@@ -245,63 +248,152 @@ export function safeNick(nick) {
 }
 
 // Frases por evento. Nunca piden regalos ni prometen nada a cambio (políticas de TikTok): anuncian,
-// celebran y agradecen. El recordatorio de "cómo jugar" es solo cada promptSeconds.
+// celebran, agradecen y explican cómo jugar. Escritas como habla una persona (muletillas, pausas con
+// comas y puntos suspensivos) y con muchas variantes: `fresh` evita repetir las últimas de cada tipo.
+const recent = new Map();   // tipo → últimas frases usadas
+function fresh(kind, list) {
+  const used = recent.get(kind) || [];
+  const pool = list.filter((l) => !used.includes(l));
+  const line = (pool.length ? pool : list)[Math.floor(Math.random() * (pool.length || list.length))];
+  used.push(line);
+  while (used.length > Math.min(8, Math.max(0, list.length - 2))) used.shift();
+  recent.set(kind, used);
+  return line;
+}
+
+// Tono de cada tipo de frase (SSML prosody): emocionado para celebrar, tranquilo para explicar.
+const MOODS = {
+  hype: { rate: "+12%", pitch: "+3Hz" },
+  warm: { rate: "+6%", pitch: "+1Hz" },
+  calm: { rate: "+2%", pitch: "+0Hz" },
+};
+export function moodFor(type) {
+  if (["winner", "clear", "round_start", "spot"].includes(type)) return MOODS.hype;
+  if (["prompt", "repeat", "repeat_many", "djhow"].includes(type)) return MOODS.calm;
+  return MOODS.warm;
+}
+
+const PROMPT = [
+  "Oigan, si quieren bailar, solo escriban su usuario de Roblox en el chat. Así de fácil.",
+  "¿Quieres salir bailando? Escribe tu usuario de Roblox en el chat y te meto en la fila.",
+  "Para entrar a la pista, escribe tu usuario de Roblox, tal cual, sin espacios ni arroba.",
+  "Ojo, que es el nombre de usuario, no el nombre visible. Ese que sale con arroba en tu perfil.",
+  "Escribe solo tu usuario en el chat, nada más, y tu personaje aparece aquí bailando.",
+  "Si no te agregué, revisa que tu usuario esté bien escrito, letra por letra. Pasa mucho, tranquilo.",
+  "La pista sigue abierta, eh. Escribe tu usuario de Roblox y te sumo a la fila.",
+  "¿Te animas? Tu usuario de Roblox en el chat, y en un ratito te toca bailar.",
+  "Bueno, recordatorio rápido: usuario de Roblox en el chat, y entras a la fila. Sin arroba.",
+  "Si ves tu nombre en la fila, ya estás. Solo espera tu turno, que ya llega.",
+  "Los que acaban de llegar: escriban su usuario de Roblox y su personaje sale a bailar.",
+  "Mira, es facilito: copias tu usuario de Roblox, lo pegas en el chat, y listo.",
+];
+const DJHOW = [
+  "Por cierto, ¿quieres ser el DJ? El DJ es quien más ha apoyado el show en este live. Y ojo, necesita tener su usuario de Roblox escrito para salir en la cabina.",
+  "¿Ven la cabina del DJ? Ahí sale la persona que más ha apoyado el live, con su avatar de Roblox. Si quieres estar ahí, escribe tu usuario primero.",
+  "Dato: el DJ cambia solo. Sale quien más ha apoyado el show hoy, siempre que haya escrito su usuario de Roblox.",
+  "Si alguna vez quisiste ser DJ… aquí puedes. La cabina es para quien más apoya el live. Escribe tu usuario para que salga tu personaje.",
+];
+
 export function lineFor(e) {
   switch (e.type) {
     case "join": {
       const n = spoken(e.entry?.display || e.entry?.name);
-      if (e.where === "dancer") return pick([`¡${n} entra a la pista de baile!`, `¡Atención! ¡${n} sube al escenario!`, `¡Llegó ${n} a la pista! ¡Que empiece el show!`, `¡Bienvenido a la pista, ${n}!`,
-        `¡Abran paso, que llega ${n}!`, `¡${n} pisa la pista! ¡A ver esos pasos!`, `¡Y ahora, directo a la pista… ${n}!`, `¡${n} está listo para bailar!`, `¡Fuerte ese aplauso para ${n}!`, `¡Entra ${n}! ¡Esto se pone bueno!`]);
-      return pick([`¡${n} ya está en la fila!`, `${n}, estás en la fila, número ${e.position}.`, `¡Bienvenido, ${n}! Ya tienes tu turno en la fila.`,
-        `¡Anotado, ${n}! Vas en el puesto ${e.position}.`, `¡Listo, ${n}! Prepárate, que pronto te toca.`, `${n} se une a la fila. ¡Ve calentando!`, `¡Perfecto, ${n}! Ya estás en la lista para bailar.`]);
+      if (e.where === "dancer") return fresh("join_dancer", [
+        `¡${n} entra a la pista de baile!`, `¡Atención, atención! ${n} sube al escenario.`, `¡Llegó ${n}! A ver qué pasos trae.`, `¡Bienvenido a la pista, ${n}!`,
+        `¡Abran paso, que viene ${n}!`, `¡${n} ya está en la pista! Uy, esto se pone bueno.`, `Y ahora… directo a la pista… ¡${n}!`, `¡${n} está listo para bailar!`,
+        `¡Un aplauso para ${n}, que acaba de entrar!`, `¡Entra ${n}! Vamos a ver de qué es capaz.`, `Miren quién llegó… ¡${n}! Bienvenido.`, `¡${n} a la pista! Dale con todo.`,
+        `¡Ahí está ${n}! Con ese estilo, cuidado los demás.`, `¡Ya era hora, ${n}! Te toca bailar.`]);
+      return fresh("join_queue", [
+        `¡${n} ya está en la fila!`, `${n}, ya estás en la fila. Vas en el puesto ${e.position}.`, `¡Bienvenido, ${n}! Ya tienes tu turno.`,
+        `¡Anotado, ${n}! Puesto ${e.position}.`, `Listo, ${n}, ya te tengo. Prepárate, que pronto te toca.`, `${n} se suma a la fila. ¡Ve calentando!`,
+        `¡Perfecto, ${n}! Ya estás en la lista.`, `Ok, ${n}, quedaste en la fila, puesto ${e.position}. Tranqui, ya te llamo.`, `¡Hecho! ${n} entra a la fila.`,
+        `${n}, te apunté. Número ${e.position} en la fila.`]);
+    }
+    // Ya estaba en la fila y lo vuelve a escribir (o pregunta su puesto): tranquilizarlo, sin regañar.
+    case "repeat": {
+      // Siempre con su usuario delante: escriben muchos a la vez y así queda claro a quién se le habla.
+      const n = spoken(e.entry?.name || e.entry?.display);
+      if (e.where === "dancer") return fresh("repeat_dancer", [`${n}, ¡si ya estás bailando! Mírate ahí en la pista.`, `${n}, tranquilo, ya estás en la pista. ¡Disfruta!`,
+        `${n}, tú ya estás bailando, eh. Ese de ahí eres tú.`, `${n}, ya estás arriba, en la pista. ¡Dale!`]);
+      const p = e.position;
+      return fresh("repeat_queue", [
+        `${n}, tranquilo, ya estás en la fila. Vas en el puesto ${p}.`, `${n}, sí, ya te tengo anotado. Puesto ${p}.`, `${n}, ya estás, no te preocupes. Eres el número ${p}.`,
+        `${n}, ya estabas en la fila. Puesto ${p}, ya casi.`, `${n}, no te me pierdes, eh. Estás en el puesto ${p}.`, `${n}, calma, que no se me olvida. Vas en el ${p}.`,
+        `${n}, ya estás en la lista. Te toca cuando pasen ${Math.max(0, p - 1)} más.`, `${n}, sí, sí, ya estás. Puesto ${p}. Paciencia, que ya llega.`,
+        `${n}, todo bien, ya estás dentro. Número ${p} en la fila.`, `${n}, te veo, eh. Vas en el puesto ${p}.`]);
+    }
+    // Varios preguntan a la vez: una sola frase con cada usuario y su puesto.
+    case "repeat_many": {
+      const parts = (e.items || []).slice(0, 4).map((x) => (x.where === "dancer" ? `${spoken(x.name)}, ya estás bailando` : `${spoken(x.name)}, puesto ${x.position}`));
+      if (!parts.length) return null;
+      const intro = fresh("repeat_many", ["Ok, a ver, les digo a todos.", "Vamos por partes.", "Tranquilos, que ya están. Les cuento.", "Bueno, muchos preguntan, así que les digo:", "A ver, la fila va así."]);
+      return `${intro} ${parts.join(". ")}.`;
     }
     case "gifts": {
       const n = safeNick(e.nick);
       const what = e.count > 1 ? `${e.count} ${e.gift}` : `${e.gift}`;
-      if (!n) return pick([`¡Muchas gracias por ${what}!`, "¡Gracias por el apoyo!", "¡Mil gracias!", `¡Qué buena onda, gracias por ${what}!`]);
-      return pick([`¡Gracias, ${n}, por ${what}!`, `¡Muchas gracias, ${n}! ¡Qué detallazo!`, `¡${n}, gracias por el apoyo!`, `¡Gracias por ${what}, ${n}!`,
-        `¡Mil gracias, ${n}!`, `¡${n}, eres lo máximo, gracias!`, `¡Qué buena onda, ${n}! ¡Gracias!`, `¡Se agradece, ${n}!`]);
+      if (!n) return fresh("gifts_anon", [`¡Muchas gracias por ${what}!`, "¡Gracias por el apoyo!", "¡Mil gracias!", `¡Qué buena onda, gracias por ${what}!`, "¡Gracias, de verdad!", "Uy, ¡gracias!"]);
+      return fresh("gifts", [
+        `¡Gracias, ${n}, por ${what}!`, `¡Muchas gracias, ${n}! ¡Qué detallazo!`, `¡${n}, gracias por el apoyo!`, `¡Gracias por ${what}, ${n}!`,
+        `¡Mil gracias, ${n}!`, `¡${n}, eres lo máximo! Gracias.`, `¡Qué buena onda, ${n}! Gracias.`, `¡Se agradece, ${n}!`, `Ay, ${n}, ¡gracias!`,
+        `¡${n}! Gracias, de verdad.`, `Gracias, ${n}, se nota el cariño.`, `¡Eso, ${n}! Gracias por ${what}.`]);
     }
     // Saludo a quien entra al live (uno o dos nombres ya filtrados).
     case "welcome": {
       const [a, b] = e.names || [];
       if (!a) return null;
-      if (b) return pick([`¡Bienvenidos al live, ${a} y ${b}!`, `¡Hola, ${a} y ${b}! Bienvenidos a la pista de baile.`, `¡Qué gusto verlos, ${a} y ${b}!`, `¡Llegaron ${a} y ${b}! ¡Bienvenidos!`]);
-      return pick([`¡Bienvenido al live, ${a}!`, `¡Hola, ${a}! Bienvenido a la pista de baile.`, `¡Qué tal, ${a}! Bienvenido.`, `¡Hola, hola, ${a}!`, `¡${a} llegó al live! ¡Bienvenido!`, `¡Qué gusto verte, ${a}!`]);
+      if (b) return fresh("welcome2", [`¡Bienvenidos al live, ${a} y ${b}!`, `¡Hola, ${a} y ${b}! Bienvenidos a la pista de baile.`, `¡Qué gusto verlos, ${a} y ${b}!`,
+        `¡Llegaron ${a} y ${b}! Pasen, pasen.`, `¡Hola a los dos, ${a} y ${b}! Bienvenidos.`, `¡${a} y ${b}, bienvenidos! Pónganse cómodos.`]);
+      return fresh("welcome1", [`¡Bienvenido al live, ${a}!`, `¡Hola, ${a}! Bienvenido a la pista de baile.`, `¡Qué tal, ${a}! Bienvenido.`, `¡Hola, hola, ${a}!`,
+        `¡${a} llegó al live! Bienvenido.`, `¡Qué gusto verte, ${a}!`, `Ey, ${a}, ¡bienvenido! Ponte cómodo.`, `Hola, ${a}. Llegas justo a tiempo.`]);
     }
-    // Recordatorio: cómo escribir bien el usuario (sin pedir regalos ni likes).
-    case "prompt":
-      return pick(["¿Quieres bailar en la pista? Escribe tu nombre de usuario en el chat.", "Si quieres que tu personaje salga bailando, escribe tu usuario en el chat.", "¿Quién más quiere bailar? Solo escribe tu nombre de usuario en el chat.",
-        "Para entrar a bailar, escribe tu usuario de Roblox tal cual, sin espacios ni arroba.", "Ojo: es tu nombre de usuario, no tu nombre visible. Escríbelo en el chat y entras a la fila.",
-        "Escribe solo tu usuario en el chat, sin nada más, y tu personaje sale a bailar.", "¿No te agregó? Revisa que tu usuario esté bien escrito, letra por letra.",
-        "Tu usuario es el que aparece con arroba en tu perfil de Roblox. Escríbelo en el chat, sin la arroba.", "¡La pista está abierta! Escribe tu usuario y te sumamos a la fila."]);
+    // Recordatorio: cómo escribir bien el usuario, y de vez en cuando cómo se llega a ser DJ.
+    case "prompt": return Math.random() < 0.3 ? fresh("djhow", DJHOW) : fresh("prompt", PROMPT);
+    case "djhow": return fresh("djhow", DJHOW);
     case "dj": {
       const n = spoken(e.name);
-      return pick([`¡Tenemos nuevo DJ! ¡${n} toma la cabina!`, `¡${n} es el nuevo DJ!`, `¡La música ahora la pone ${n}!`, `¡Cambio de DJ! ¡Adelante, ${n}!`, `¡${n} se adueña de la cabina!`]);
+      return fresh("dj", [`¡Tenemos nuevo DJ! ¡${n} toma la cabina!`, `¡${n} es el nuevo DJ!`, `¡La música ahora la pone ${n}!`, `¡Cambio de DJ! Adelante, ${n}.`,
+        `¡${n} se adueña de la cabina!`, `Ojo, que hay DJ nuevo… ¡${n}!`, `¡${n} sube a la cabina! Gracias por tanto apoyo.`, `¡Saluden al DJ, ${n}!`]);
     }
-    case "round_start": return e.n > 1 ? pick([`¡Ronda ${e.n}! ¡A bailar!`, `¡Empieza la ronda ${e.n}!`, `¡Ronda ${e.n}, a darlo todo!`, `¡Arranca la ronda ${e.n}! ¡Suban esa energía!`, `¡Ronda ${e.n}! ¡Que se mueva esa pista!`])
-      : pick(["¡Empieza la ronda! ¡A bailar!", "¡Que empiece la batalla de baile!", "¡Arrancamos! ¡A mover el esqueleto!", "¡Se abre la pista! ¡A bailar!", "¡Tres bailarines, una pista! ¡Comenzamos!"]);
+    case "round_start": {
+      const champ = e.champion ? spoken(e.champion) : null;
+      if (champ && Math.random() < 0.6) return fresh("round_champ", [
+        `¡Empieza la ronda! ${champ} sigue en la pista y va a defender su victoria.`, `¡Ronda nueva! El ganador, ${champ}, se queda bailando. ¿Alguien lo puede bajar?`,
+        `¡Arrancamos! ${champ} ganó la anterior, así que sigue aquí. A ver si repite.`, `${champ} sigue en la pista, eh. ¡A ver quién le gana esta vez!`,
+        `¡Vamos con otra! ${champ} defiende su corona.`]);
+      return e.n > 1
+        ? fresh("round_n", [`¡Ronda ${e.n}! ¡A bailar!`, `¡Empieza la ronda ${e.n}!`, `¡Ronda ${e.n}, a darlo todo!`, `¡Arranca la ronda ${e.n}! Suban esa energía.`,
+          `Bueno, bueno… ¡ronda ${e.n}! Vamos.`, `¡Ronda ${e.n}! Que se mueva esa pista.`])
+        : fresh("round_1", ["¡Empieza la ronda! ¡A bailar!", "¡Que empiece la batalla de baile!", "¡Arrancamos! A mover el esqueleto.", "¡Se abre la pista! A bailar.",
+          "¡Tres bailarines, una pista! Comenzamos.", "¡Vamos, vamos! Arranca la ronda.", "Muy bien… ¡que empiece el baile!"]);
+    }
     case "winner": {
       if (e.entry) {
         const n = spoken(e.entry.display || e.entry.name);
-        if (e.wins > 1) return pick([`¡${n} gana otra vez! ¡Lleva ${e.wins} rondas seguidas!`, `¡Imparable! ¡${n} suma ${e.wins} victorias seguidas!`, `¡${n} no se deja! ¡Van ${e.wins} rondas ganadas!`, `¡Racha de ${e.wins} para ${n}! ¡Quién lo detiene!`]);
-        return pick([`¡${n} gana la ronda!`, `¡Y el ganador es… ${n}!`, `¡Felicidades, ${n}! ¡Ganaste la ronda!`, `¡Victoria para ${n}!`, `¡Qué manera de bailar, ${n}! ¡Ganaste!`, `¡${n} se lleva la ronda! ¡Bravo!`, `¡Enhorabuena, ${n}! ¡La pista es tuya!`]);
+        if (e.wins > 1) return fresh("winner_streak", [`¡${n} gana otra vez! Lleva ${e.wins} rondas seguidas.`, `¡Imparable! ${n} suma ${e.wins} victorias seguidas.`,
+          `¡${n} no se deja! Van ${e.wins} rondas ganadas.`, `¡Racha de ${e.wins} para ${n}! ¿Quién lo detiene?`, `¡Otra más para ${n}! Ya van ${e.wins}. Y sigue en la pista.`,
+          `¡${n}, ${e.wins} seguidas! Esto ya es leyenda.`]);
+        return fresh("winner", [`¡${n} gana la ronda! Y se queda bailando.`, `¡Y el ganador es… ${n}!`, `¡Felicidades, ${n}! Ganaste la ronda.`, `¡Victoria para ${n}!`,
+          `¡Qué manera de bailar, ${n}! Ganaste, y sigues en la pista.`, `¡${n} se lleva la ronda! Bravo.`, `¡Enhorabuena, ${n}! La pista es tuya.`,
+          `¡${n} gana! Se queda para la próxima ronda.`, `¡Lo hiciste, ${n}! El ganador sigue bailando.`, `Y la ronda es para… ¡${n}! Felicidades.`]);
       }
-      return e.points > 0 ? pick(["¡Empate! ¡Qué ronda tan reñida!", "¡Empate total! ¡Nadie se dejó ganar!", "¡Quedaron iguales! ¡Qué batalla!", "¡Empate! ¡Estuvo durísimo!"]) : null;
+      return e.points > 0 ? fresh("tie", ["¡Empate! Qué ronda tan reñida.", "¡Empate total! Nadie se dejó ganar.", "¡Quedaron iguales! Qué batalla.", "¡Empate! Estuvo durísimo.",
+        "Uff… ¡empate! No se pudo decidir.", "¡Nadie gana esta vez! Empate."]) : null;
     }
     // Empate largo: un bailarín se tira el paso del trend. Sutil: cuenta lo que pasa en la pista, sin pedir nada.
     case "spot": {
       const n = spoken(e.entry?.display || e.entry?.name);
-      return pick([`¡Momento de ${n}! A ver ese paso del trend.`, `¡${n} se luce con el trend!`, `¡Miren a ${n} tirándose el paso!`, `¡Turno de ${n}! ¡Ese paso está buenísimo!`,
-        `¡${n} saca el trend! El que va arriba lo baila toda la ronda.`, `¡Qué paso, ${n}! Quien se ponga adelante, se queda con el trend.`, `¡Sigue el empate! ${n} prueba el paso del trend.`,
-        `¡Empate total! ¿Quién se quedará con el trend? Por ahora lo intenta ${n}.`, `¡${n} calienta la pista con el trend!`]);
+      return fresh("spot", [`¡Momento de ${n}! A ver ese paso del trend.`, `¡${n} se luce con el trend!`, `¡Miren a ${n} tirándose el paso!`, `¡Turno de ${n}! Ese paso está buenísimo.`,
+        `¡${n} saca el trend! El que va arriba lo baila toda la ronda.`, `¡Qué paso, ${n}! Quien se ponga adelante se queda con el trend.`, `¡Sigue el empate! ${n} prueba el paso del trend.`,
+        `¡Empate total! ¿Quién se quedará con el trend? Por ahora lo intenta ${n}.`, `¡${n} calienta la pista con el trend!`, `Ojo con ${n}… ¡se sabe el trend!`]);
     }
     // Alguien donó el regalo de vaciar la fila.
     case "clear": {
       const n = safeNick(e.nick);
-      if (!e.removed) return n ? `¡${n} vacía la fila! Bueno, ya estaba vacía.` : null;
-      return n ? pick([`¡${n} vació toda la fila! ¡Empezamos de cero!`, `¡Fila vacía! ¡${n} se la llevó completa!`, `¡Bum! ¡${n} borró la fila entera!`, `¡${n} limpió la fila! ¡Escriban su usuario otra vez!`])
-        : pick(["¡Se vació toda la fila! ¡Empezamos de cero!", "¡Fila vacía! ¡Escriban su usuario otra vez!"]);
+      if (!e.removed) return n ? `¡${n} vacía la fila! Bueno… ya estaba vacía.` : null;
+      return n ? fresh("clear", [`¡${n} vació toda la fila! Empezamos de cero.`, `¡Fila vacía! ${n} se la llevó completa.`, `¡Bum! ${n} borró la fila entera.`,
+        `¡${n} limpió la fila! Escriban su usuario otra vez.`, `Uy… ¡${n} vació la fila! A escribir de nuevo.`])
+        : fresh("clear_anon", ["¡Se vació toda la fila! Empezamos de cero.", "¡Fila vacía! Escriban su usuario otra vez."]);
     }
     case "narrate": return e.text;
     default: return null;
