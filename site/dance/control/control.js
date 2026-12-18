@@ -466,7 +466,11 @@
   async function loadStats() {
     if (!ui.stats) return;
     let d;
-    try { d = await api(`/api/mod/dance/stats?days=${statsDays}`); } catch (e) { ui.stats.replaceChildren(el("p", { class: "note note--bad" }, `No se pudieron cargar: ${e.message}`)); return; }
+    let times = null;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    try {
+      [d, times] = await Promise.all([api(`/api/mod/dance/stats?days=${statsDays}`), api(`/api/mod/dance/times?days=${statsDays || 3650}&tz=${encodeURIComponent(tz)}`).catch(() => null)]);
+    } catch (e) { ui.stats.replaceChildren(el("p", { class: "note note--bad" }, `No se pudieron cargar: ${e.message}`)); return; }
     const t = d.totals;
     const tile = (n, label) => el("div", { class: "tile" }, el("b", {}, String(n)), el("span", {}, label));
     const hrs = Math.round((t.liveMs || 0) / 360000) / 10;
@@ -493,7 +497,52 @@
         table("🔥 Trends que más mueven", [["Trend", (r) => r.title], ["Rondas", (r) => r.rounds], ["Puntos/ronda", (r) => r.avgPoints], ["Empates", (r) => r.draws]], d.trends),
         table("💬 Más activos en el chat", [["TikTok", (r) => r.nick || r.id], ["Comentarios", (r) => r.comments], ["Monedas", (r) => r.coins]], d.chatters)),
       el("h3", {}, "🕐 Monedas por hora del día"), chart,
+      times ? heatPanel(times) : null,
       table("📅 Lives", [["Inicio", (r) => new Date(r.startedAt).toLocaleString()], ["Duración", (r) => `${Math.round(((r.endedAt || Date.now()) - r.startedAt) / 60000)} min`], ["Rondas", (r) => r.rounds], ["Monedas", (r) => r.coins], ["Entradas", (r) => r.joins], ["Comentarios", (r) => r.comments], ["Pico 👀", (r) => r.peakViewers]], d.sessions));
+  }
+
+  // Mapa día × hora: qué días y a qué horas conviene hacer live (hora de esta PC).
+  const DAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+  const HEAT = [
+    ["coinsPerHour", "Monedas por hora en vivo", "Cuánto se dona por cada hora de live a esa hora: la mejor medida para elegir horario."],
+    ["coins", "Monedas (total)", "Monedas donadas a esa hora (suma de todos los lives)."],
+    ["viewersAvg", "Espectadores (promedio)", "Personas viendo en promedio mientras estabas en vivo."],
+    ["viewersMax", "Espectadores (pico)", "El máximo de personas viendo a esa hora."],
+    ["donors", "Donadores distintos", "Cuántas personas distintas donaron a esa hora."],
+    ["members", "Entradas al live", "Personas que entraron al live a esa hora."],
+    ["comments", "Comentarios", "Mensajes en el chat a esa hora."],
+    ["joins", "Usuarios escritos", "Personas que escribieron su usuario para bailar."],
+    ["liveMin", "Minutos en vivo", "Cuánto has transmitido a esa hora (para saber cuánto confiar en el resto)."],
+  ];
+  let heatKey = "coinsPerHour";
+  function heatPanel(t) {
+    const wrap = el("div", { class: "heatwrap" });
+    const pick = el("select", { class: "input input--auto" }, ...HEAT.map(([k, l]) => el("option", { value: k, selected: k === heatKey }, l)));
+    const hint = el("p", { class: "muted" });
+    const draw = () => {
+      const [, , help] = HEAT.find(([k]) => k === heatKey);
+      hint.textContent = `${help} Zona horaria: ${t.tz}.`;
+      const max = Math.max(1, ...t.grid.flat().map((c) => c[heatKey] || 0));
+      const table = el("table", { class: "heat" },
+        el("thead", {}, el("tr", {}, el("th", {}, ""), ...Array.from({ length: 24 }, (_, h) => el("th", {}, String(h))))),
+        el("tbody", {}, ...t.grid.map((row, d) => el("tr", {}, el("th", {}, DAYS[d]), ...row.map((c, h) => {
+          const v = c[heatKey] || 0;
+          const td = el("td", { title: `${DAYS[d]} ${h}:00 · ${v} · ${c.liveMin} min en vivo · ${c.coins} monedas · ${c.viewersAvg} 👀 · ${c.donors} donadores` }, v ? String(v) : "");
+          td.style.setProperty("--a", (v / max).toFixed(3));
+          return td;
+        })))));
+      // Mejores horas: con al menos 20 min de live (si no, no hay suficientes datos).
+      const best = t.grid.flatMap((row, d) => row.map((c, h) => ({ d, h, ...c }))).filter((c) => c.liveMin >= 20).sort((a, b) => b.coinsPerHour - a.coinsPerHour).slice(0, 5);
+      wrap.replaceChildren(table,
+        el("h3", {}, "⭐ Mejores horas para hacer live (monedas por hora, con 20 min o más de datos)"),
+        best.length ? el("ol", {}, ...best.map((c) => el("li", {}, `${DAYS[c.d]} ${c.h}:00 – ${c.h + 1}:00 · ${c.coinsPerHour} monedas/h · ${c.viewersAvg} 👀 de promedio · ${c.donors} donadores`))) : el("p", { class: "muted" }, "Aún no hay suficientes horas en vivo."),
+        el("h3", {}, "💎 Cuándo donan tus mejores donadores"),
+        t.topDonors.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "TikTok"), el("th", {}, "Monedas"), el("th", {}, "Sus mejores horas"))),
+          el("tbody", {}, ...t.topDonors.map((dn) => el("tr", {}, el("td", {}, dn.nick || dn.id), el("td", {}, String(dn.coins)), el("td", {}, dn.best.map((b) => `${DAYS[b.day]} ${b.hour}:00 (${b.coins})`).join(" · ")))))) : el("p", { class: "muted" }, "Sin donaciones todavía."));
+    };
+    pick.addEventListener("change", () => { heatKey = pick.value; draw(); });
+    draw();
+    return el("div", {}, el("h3", {}, "📅 Día y hora: ¿cuándo conviene hacer live?"), el("div", { class: "row" }, pick), hint, wrap);
   }
 
   function readSettings() {

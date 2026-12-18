@@ -34,7 +34,7 @@ export const DEFAULTS = Object.freeze({
   bumpGift: { name: "Finger Heart", id: "" },   // prioridad: pasa delante de todos los que no donaron (detrás de otros con prioridad)
   frontGift: { name: "Hand Heart", id: "" },
   clearGift: { name: "Capybara", id: "" },
-  djGift: { name: "", id: "" },                 // quien lo dona pasa a ser el DJ (necesita su usuario de Roblox escrito)
+  djGift: { name: "Hand Heart", id: "" },                 // quien lo dona pasa a ser el DJ (necesita su usuario de Roblox escrito)
   hypeAt: 50,                                   // regalos en una ronda para el modo noche: foco al que va ganando y rayos con cada regalo      // vacía la fila (30 monedas); quien lo dona, si estaba en la fila, queda primero    // pasa al primer puesto de la fila (el dueño elige el regalo, p. ej. uno de 10 monedas)
   pointsMode: "coins",                          // coins = monedas × cantidad · count = cantidad
   prizeRolls: 5,                                // tiradas de huevo para el ganador (Sky Eggs)
@@ -312,6 +312,13 @@ export class DanceShow {
         count INTEGER NOT NULL, coins INTEGER NOT NULL, effect TEXT, slot INTEGER, target_rid INTEGER, round_id TEXT, session_id TEXT, fake INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS dance_gift_log_at ON dance_gift_log (at);
+      -- Un minuto del show: audiencia y actividad (para saber qué días y horas conviene hacer live).
+      CREATE TABLE IF NOT EXISTS dance_minutes (
+        minute INTEGER PRIMARY KEY, session_id TEXT, live INTEGER NOT NULL DEFAULT 0, viewers_max INTEGER NOT NULL DEFAULT 0,
+        viewers_sum INTEGER NOT NULL DEFAULT 0, samples INTEGER NOT NULL DEFAULT 0, members INTEGER NOT NULL DEFAULT 0,
+        comments INTEGER NOT NULL DEFAULT 0, gifts INTEGER NOT NULL DEFAULT 0, coins INTEGER NOT NULL DEFAULT 0,
+        joins INTEGER NOT NULL DEFAULT 0, rounds INTEGER NOT NULL DEFAULT 0, queue_max INTEGER NOT NULL DEFAULT 0
+      );
       CREATE TABLE IF NOT EXISTS dance_sessions (
         id TEXT PRIMARY KEY, started_at INTEGER NOT NULL, ended_at INTEGER, tiktok_user TEXT,
         rounds INTEGER NOT NULL DEFAULT 0, coins INTEGER NOT NULL DEFAULT 0, gifts INTEGER NOT NULL DEFAULT 0,
@@ -324,6 +331,11 @@ export class DanceShow {
     }
     const row = (k) => { try { return JSON.parse(db.prepare("SELECT v FROM dance_kv WHERE k = ?").get(k)?.v || "null"); } catch { return null; } };
     this.settings = cleanSettings(row("settings") || {}, DEFAULTS);
+    // Una vez (2026-12-18): el regalo de DJ pasa a ser Hand Heart si estaba vacío (el dueño lo pidió).
+    if (!row("mig_dj_hand_heart")) {
+      if (!this.settings.djGift.name && !this.settings.djGift.id) this.settings.djGift = { name: "Hand Heart", id: "" };
+      db.prepare("INSERT OR REPLACE INTO dance_kv (k, v) VALUES ('mig_dj_hand_heart', 'true')").run();
+    }
     const st = row("state") || {};
     this.state = {
       running: Boolean(st.running),
@@ -577,7 +589,71 @@ export class DanceShow {
 
   // ---------- métricas (para siempre) ----------
   metric(fn) { try { fn(); } catch (e) { this.log.warn("[dance] métrica", e.message); } }
+  // Contador del minuto actual (comments, gifts, coins, joins, rounds, members).
+  bumpMinute(field, n = 1) {
+    const m = Math.floor(this.now() / 60_000);
+    this.metric(() => this.db.prepare(`INSERT INTO dance_minutes (minute, session_id, ${field}) VALUES (?, ?, ?)
+      ON CONFLICT(minute) DO UPDATE SET ${field} = ${field} + excluded.${field}, session_id = COALESCE(session_id, excluded.session_id)`).run(m, this.state.session || null, n));
+  }
+  // Una muestra por minuto mientras el show o el live están encendidos: espectadores y fila.
+  sampleMinute() {
+    const m = Math.floor(this.now() / 60_000);
+    if (this.lastSample === m) return;
+    this.lastSample = m;
+    const live = this.tiktok.state === "live" ? 1 : 0;
+    if (!live && !this.state.running) return;
+    const v = live ? this.tiktok.viewers || 0 : 0;
+    this.metric(() => this.db.prepare(`INSERT INTO dance_minutes (minute, session_id, live, viewers_max, viewers_sum, samples, queue_max) VALUES (?, ?, ?, ?, ?, 1, ?)
+      ON CONFLICT(minute) DO UPDATE SET live = MAX(live, excluded.live), viewers_max = MAX(viewers_max, excluded.viewers_max),
+      viewers_sum = viewers_sum + excluded.viewers_sum, samples = samples + 1, queue_max = MAX(queue_max, excluded.queue_max)`)
+      .run(m, this.state.session || null, live, v, v, this.state.queue.length));
+  }
+  // Mapa día × hora en la zona horaria de quien mira (tz, p. ej. "America/Bogota"): monedas, regalos,
+  // donadores, espectadores, comentarios… y cuándo suelen estar los mejores donadores.
+  timeStats({ days = 90, tz = "UTC" } = {}) {
+    let fmt;
+    try { fmt = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", hour: "numeric", hourCycle: "h23" }); } catch { tz = "UTC"; fmt = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", hour: "numeric", hourCycle: "h23" }); }
+    const WD = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
+    const cache = new Map();
+    const slotOf = (ms) => {
+      const h = Math.floor(ms / 3_600_000);
+      if (cache.has(h)) return cache.get(h);
+      const parts = Object.fromEntries(fmt.formatToParts(new Date(h * 3_600_000)).map((p) => [p.type, p.value]));
+      const v = [WD[parts.weekday] ?? 0, Number(parts.hour) % 24];
+      cache.set(h, v);
+      return v;
+    };
+    const since = days > 0 ? this.now() - days * 86_400_000 : 0;
+    const cells = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => ({ liveMin: 0, viewersSum: 0, samples: 0, viewersMax: 0, coins: 0, gifts: 0, donors: new Set(), comments: 0, members: 0, joins: 0, rounds: 0 })));
+    for (const r of this.db.prepare("SELECT minute, live, viewers_max, viewers_sum, samples, members, comments, joins, rounds FROM dance_minutes WHERE minute >= ?").iterate(Math.floor(since / 60_000))) {
+      const [d, h] = slotOf(r.minute * 60_000);
+      const c = cells[d][h];
+      c.liveMin += r.live; c.viewersSum += r.viewers_sum; c.samples += r.live ? r.samples : 0; c.viewersMax = Math.max(c.viewersMax, r.viewers_max);
+      c.comments += r.comments; c.members += r.members; c.joins += r.joins; c.rounds += r.rounds;
+    }
+    const donorSlots = new Map();   // tiktok_id → { coins, slots: Map("d-h" → coins) }
+    for (const g of this.db.prepare("SELECT at, tiktok_id, nick, coins, count FROM dance_gift_log WHERE fake = 0 AND at >= ?").iterate(since)) {
+      const [d, h] = slotOf(g.at);
+      const c = cells[d][h];
+      c.coins += g.coins; c.gifts += g.count; c.donors.add(g.tiktok_id);
+      const ds = donorSlots.get(g.tiktok_id) || { id: g.tiktok_id, nick: g.nick, coins: 0, slots: new Map() };
+      ds.coins += g.coins; ds.nick = g.nick || ds.nick;
+      ds.slots.set(`${d}-${h}`, (ds.slots.get(`${d}-${h}`) || 0) + g.coins);
+      donorSlots.set(g.tiktok_id, ds);
+    }
+    const grid = cells.map((row) => row.map((c) => ({
+      liveMin: c.liveMin, viewersAvg: c.samples ? Math.round(c.viewersSum / c.samples) : 0, viewersMax: c.viewersMax, coins: c.coins, gifts: c.gifts,
+      donors: c.donors.size, comments: c.comments, members: c.members, joins: c.joins, rounds: c.rounds,
+      coinsPerHour: c.liveMin ? Math.round(c.coins / (c.liveMin / 60)) : 0,
+    })));
+    const topDonors = [...donorSlots.values()].sort((a, b) => b.coins - a.coins).slice(0, 15).map((d) => ({
+      id: d.id, nick: d.nick, coins: d.coins,
+      best: [...d.slots.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, coins]) => { const [day, hour] = k.split("-").map(Number); return { day, hour, coins }; }),
+    }));
+    return { tz, days, grid, topDonors };
+  }
   bumpSession(field, n = 1) {
+    if (["comments", "gifts", "coins", "joins", "rounds"].includes(field)) this.bumpMinute(field, n);
     if (!this.state.session) return;
     this.metric(() => this.db.prepare(`UPDATE dance_sessions SET ${field} = ${field} + ? WHERE id = ?`).run(n, this.state.session));
   }
@@ -642,6 +718,7 @@ export class DanceShow {
   onMember({ tiktokId, nick }) {
     const tt = { id: cleanText(String(tiktokId || ""), 40), nick: cleanText(nick, 40) };
     if (!tt.id) return;
+    this.bumpMinute("members");
     for (const fn of this.listeners) { try { fn("member", { type: "member", tt }); } catch {} }
   }
 
@@ -1219,6 +1296,7 @@ export class DanceShow {
   tick() {
     const st = this.state;
     const now = this.now();
+    this.sampleMinute();
     if (st.phase === "round" && now >= st.round.endsAt) this.finishRound();
     else if (st.phase === "waiting" && st.nextStartAt && now >= st.nextStartAt) { st.nextStartAt = 0; this.maybeStartRound(); }
     else if (st.phase === "result" && st.result && now >= st.result.endsAt) this.rotate();

@@ -198,7 +198,8 @@ test("regalos de fila: barato sube 1 puesto, caro pasa al inicio; el DJ es quien
   assert.deepEqual(show.state.queue.map((e) => e.name), ["fito", "dani", "eva"]);
   show.onGift({ tiktokId: "t4", giftName: "Finger Heart", diamonds: 1, count: 1 });
   assert.deepEqual(show.state.queue.map((e) => e.name), ["fito", "eva", "dani"]);
-  show.onGift({ tiktokId: "t4", giftName: "Hand Heart", diamonds: 100, count: 1 });
+  show.updateSettings({ frontGift: { name: "Doughnut" } });   // Hand Heart es el de DJ
+  show.onGift({ tiktokId: "t4", giftName: "Doughnut", diamonds: 30, count: 1 });
   assert.deepEqual(show.state.queue.map((e) => e.name), ["eva", "fito", "dani"]);
   // Donó antes de escribir su usuario: entra con prioridad.
   show.onGift({ tiktokId: "t9", giftName: "Finger Heart", diamonds: 1, count: 1 });
@@ -676,4 +677,24 @@ test("regalo de DJ, puntos del que baila con otro regalo y modo noche con 50 reg
   assert.deepEqual(show.snapshot().strike, { id: 1, slot: 0 });
   show.action("endRound"); show.state.result.endsAt = 0; show.tick();
   assert.equal(show.snapshot().hype, false, "se apaga al terminar");
+});
+
+test("métricas por día y hora: minutos del live, espectadores, regalos y cuándo donan los mejores", async () => {
+  const { show, at } = make();
+  at(Date.UTC(2026, 11, 18, 23, 30));   // viernes 23:30 UTC = viernes 18:30 en Bogotá
+  show.setTiktok({ state: "live", viewers: 40 });
+  show.action("start");
+  show.tick();
+  show.onMember({ tiktokId: "m1", nick: "m1" });
+  await show.onChat({ tiktokId: "c1", nick: "c1", text: "hola" });
+  show.onGift({ tiktokId: "rico", nick: "Rico", giftName: "Lion", diamonds: 500, count: 1 });
+  const t = show.timeStats({ tz: "America/Bogota", days: 30 });
+  const cell = t.grid[4][18];   // viernes (0 = lunes), 18 h
+  assert.equal(cell.liveMin, 1);
+  assert.equal(cell.viewersAvg, 40);
+  assert.equal(cell.coins, 500);
+  assert.equal(cell.donors, 1);
+  assert.equal(cell.members, 1);
+  assert.equal(cell.comments, 1);
+  assert.deepEqual(t.topDonors[0].best[0], { day: 4, hour: 18, coins: 500 });
 });
