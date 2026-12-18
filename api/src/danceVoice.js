@@ -268,7 +268,7 @@ const MOODS = {
   calm: { rate: "+2%", pitch: "+0Hz" },
 };
 export function moodFor(type) {
-  if (["winner", "clear", "round_start", "spot"].includes(type)) return MOODS.hype;
+  if (["winner", "clear", "round_start", "spot", "hype"].includes(type)) return MOODS.hype;
   if (["prompt", "repeat", "repeat_many", "djhow"].includes(type)) return MOODS.calm;
   return MOODS.warm;
 }
@@ -392,7 +392,7 @@ export function lineFor(e) {
         ? fresh("round_n", [`¡Ronda ${e.n}! ¡A bailar!`, `¡Empieza la ronda ${e.n}!`, `¡Ronda ${e.n}, a darlo todo!`, `¡Arranca la ronda ${e.n}! Suban esa energía.`,
           `Bueno, bueno… ¡ronda ${e.n}! Vamos.`, `¡Ronda ${e.n}! Que se mueva esa pista.`])
         : fresh("round_1", ["¡Empieza la ronda! ¡A bailar!", "¡Que empiece la batalla de baile!", "¡Arrancamos! A mover el esqueleto.", "¡Se abre la pista! A bailar.",
-          "¡Tres bailarines, una pista! Comenzamos.", "¡Vamos, vamos! Arranca la ronda.", "Muy bien… ¡que empiece el baile!"]);
+          `¡${e.slots === 5 ? "Cinco" : "Tres"} bailarines, una pista! Comenzamos.`, "¡Vamos, vamos! Arranca la ronda.", "Muy bien… ¡que empiece el baile!"]);
     }
     case "winner": {
       if (e.entry) {
@@ -422,6 +422,9 @@ export function lineFor(e) {
         `¡${n} limpió la fila! Escriban su usuario otra vez.`, `Uy… ¡${n} vació la fila! A escribir de nuevo.`])
         : fresh("clear_anon", ["¡Se vació toda la fila! Empezamos de cero.", "¡Fila vacía! Escriban su usuario otra vez."]);
     }
+    // Muchos regalos en la ronda: se hace de noche y el que va ganando tiene foco.
+    case "hype": return fresh("hype", ["¡Uff, cuánto apoyo! ¡Se hizo de noche en la pista!", "¡Se apagan las luces! ¡Esto está que arde!", "¡Modo noche! ¡Qué ronda tan intensa!",
+      "¡Wow! ¡La pista se pone de noche y el foco es para el que va ganando!", "¡Qué locura de ronda! ¡Luces fuera!"]);
     case "narrate": return e.text;
     default: return null;
   }

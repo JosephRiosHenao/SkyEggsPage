@@ -114,6 +114,7 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
     else if (e.type === "spot" && n.spot) narrate(e);
     else if (e.type === "winner" && n.winner) narrate(e, { priority: true });
     else if (e.type === "narrate") narrate(e, { priority: true });
+    else if (e.type === "gift" && e.hype && n.round) narrate({ type: "hype" }, { priority: true });
     else if (e.type === "gift" && e.effect?.type === "clear") narrate({ type: "clear", nick: e.tt?.nick, removed: e.effect.removed }, { priority: true });
     else if (e.type === "gift" && n.gifts && e.tt?.id) {
       const key = e.tt.id;

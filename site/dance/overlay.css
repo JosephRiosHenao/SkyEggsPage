@@ -132,7 +132,8 @@ body { font-family: var(--body); font-weight: 800; color: #fff; -webkit-font-smo
 .queue__title { margin: 0; font-family: var(--display); font-weight: 400; font-size: calc(var(--u) * 6); text-align: center; text-shadow: var(--stroke); letter-spacing: .08em; }
 .queue__how { margin: 0; text-align: center; font-size: calc(var(--u) * 2.6); text-shadow: var(--stroke); animation: nudge 2.4s ease-in-out infinite; }
 @keyframes nudge { 50% { transform: scale(1.05); } }
-.queue__legend { display: flex; flex-wrap: wrap; gap: .4em; justify-content: center; }
+/* Leyenda de la fila en dos columnas: «vaciar fila» y «ser el DJ» comparten fila (no crece hacia abajo). */
+.queue__legend { display: grid; grid-template-columns: repeat(2, auto); gap: .4em; justify-content: center; }
 .queue__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 1); }
 .row { position: relative; display: flex; align-items: center; gap: .6em; padding: .35em .7em .35em .4em; border-radius: 18px; background: linear-gradient(90deg, rgba(26,39,102,.82), rgba(26,39,102,.45)); box-shadow: inset 0 0 0 2px rgba(255,255,255,.4), 0 3px 8px rgba(0,0,0,.3); font-size: calc(var(--u) * 3); }
 .row.is-next { box-shadow: inset 0 0 0 3px var(--gold), 0 0 16px rgba(255,210,63,.5); background: linear-gradient(90deg, rgba(150,95,0,.85), rgba(26,39,102,.5)); }
@@ -276,3 +277,4 @@ body { font-family: var(--body); font-weight: 800; color: #fff; -webkit-font-smo
 /* Nombre arriba y foto abajo: la foto es la que se monta sobre la barra, el nombre queda limpio. */
 .top__names > .name, .top--five .top__names > .name { flex-direction: column-reverse; }
 .top__under { margin-top: calc(var(--u) * -2.6); }
+.chip--purple { box-shadow: inset 0 0 0 2px var(--purple, #a46bff); }

@@ -124,6 +124,7 @@
       return Date.now() + (T - out.ctx.currentTime + latency()) * 1000;
     };
     // Segundo de la vuelta que tiene que sonar en el instante de audio T.
+    const loopIdxAt = (T) => Math.floor((heardAt(T) - cfg.epoch - cfg.offsetMs) / cfg.loopMs);
     const posAt = (T) => {
       const t = heardAt(T) - cfg.epoch - cfg.offsetMs;
       return ((t % cfg.loopMs) + cfg.loopMs) % cfg.loopMs / 1000;
@@ -144,12 +145,15 @@
       const buf = item.buf;
       const len = loopLen();
       const lead = 0.06;
-      const pos = posAt(ctx.currentTime + lead);
+      const pos = posAt(ctx.currentTime + lead) % Math.min(len, buf.duration);
       const src = ctx.createBufferSource();
       src.buffer = buf;
-      // La vuelta dura loopMs: si la canción es más larga se corta ahí; si es más corta, el resto es silencio.
-      src.loop = len <= buf.duration + 0.02;
-      if (src.loop) { src.loopStart = 0; src.loopEnd = Math.min(len, buf.duration); }
+      // La vuelta dura loopMs: si la canción es más larga se corta ahí; si es más corta se repite hasta
+      // completar la vuelta (nunca hay silencio) y vuelve a empezar justo con la vuelta siguiente del baile.
+      src.loop = true;
+      src.loopStart = 0;
+      src.loopEnd = Math.min(len, buf.duration);
+      const short = len > buf.duration + 0.02;
       const gain = ctx.createGain();
       const level = item.norm * (cfg.gain || 1);
       const when = ctx.currentTime + lead;
@@ -157,19 +161,11 @@
       gain.gain.linearRampToValueAtTime(level, when + fade);
       src.connect(gain).connect(master);
       stopCur(Math.max(0.05, fade));
-      if (!src.loop && pos >= buf.duration) {   // estamos en el silencio del final de la vuelta
-        cur = { url: cfg.url, loopMs: cfg.loopMs, epoch: cfg.epoch, offsetMs: cfg.offsetMs, src: null, gain, item, waitUntil: when + (len - pos), level };
-        return;
-      }
       src.start(when, pos);
-      cur = { url: cfg.url, loopMs: cfg.loopMs, epoch: cfg.epoch, offsetMs: cfg.offsetMs, src, gain, item, startCtx: when, startPos: pos, len, level, precise };
+      cur = { url: cfg.url, loopMs: cfg.loopMs, epoch: cfg.epoch, offsetMs: cfg.offsetMs, src, gain, item, startCtx: when, startPos: pos, len, level, precise, short, loopIdx: loopIdxAt(when) };
     }
     // Dónde va de verdad la canción que suena (segundo de la vuelta).
-    const playingPos = () => {
-      const el = out.ctx.currentTime - cur.startCtx;
-      const p = cur.startPos + el;
-      return cur.src.loop ? p % Math.min(cur.len, cur.item.buf.duration) : p;
-    };
+    const playingPos = () => (cur.startPos + out.ctx.currentTime - cur.startCtx) % Math.min(cur.len, cur.item.buf.duration);
 
     let busy = false;
     async function step() {
@@ -202,16 +198,11 @@
       // Volumen propio de la canción cambiado desde el control.
       const level = cur.item.norm * (cfg.gain || 1);
       if (Math.abs(level - cur.level) > 0.001) { cur.level = level; cur.gain.gain.setTargetAtTime(level, ctx.currentTime, 0.1); }
-      // Vuelta con silencio al final: arranca al empezar la siguiente vuelta.
-      if (!cur.src) { if (ctx.currentTime >= cur.waitUntil - 0.08) startNow(cur.item, 0.02); return; }
-      if (!cur.src.loop) {
-        // Canción más corta que la vuelta: al terminar la canción se espera y se vuelve a empezar.
-        if (playingPos() >= cur.item.buf.duration - 0.02 || posAt(ctx.currentTime) < cur.startPos - 0.5) startNow(cur.item, 0.02);
-        return;
-      }
+      // Canción más corta que la vuelta: se repite y, al empezar la vuelta siguiente del baile, arranca de 0.
+      if (cur.short && loopIdxAt(ctx.currentTime) !== cur.loopIdx) { startNow(cur.item, 0.05); return; }
       // Desfase con el reloj de la PC (el baile del juego). Pasa poco: el reloj de audio es muy estable.
       const len = Math.min(cur.len, cur.item.buf.duration);
-      let drift = playingPos() - posAt(ctx.currentTime);
+      let drift = playingPos() - posAt(ctx.currentTime) % len;
       drift = ((drift + len / 2) % len + len) % len - len / 2;
       // Dos lecturas seguidas fuera de margen (una sola puede ser ruido del reloj): se recoloca.
       cur.off = Math.abs(drift) > 0.07 ? (cur.off || 0) + 1 : 0;

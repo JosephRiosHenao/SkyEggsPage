@@ -33,7 +33,9 @@ export const DEFAULTS = Object.freeze({
   autoFiveAt: 100,
   bumpGift: { name: "Finger Heart", id: "" },   // prioridad: pasa delante de todos los que no donaron (detrás de otros con prioridad)
   frontGift: { name: "Hand Heart", id: "" },
-  clearGift: { name: "Capybara", id: "" },      // vacía la fila (30 monedas); quien lo dona, si estaba en la fila, queda primero    // pasa al primer puesto de la fila (el dueño elige el regalo, p. ej. uno de 10 monedas)
+  clearGift: { name: "Capybara", id: "" },
+  djGift: { name: "", id: "" },                 // quien lo dona pasa a ser el DJ (necesita su usuario de Roblox escrito)
+  hypeAt: 50,                                   // regalos en una ronda para el modo noche: foco al que va ganando y rayos con cada regalo      // vacía la fila (30 monedas); quien lo dona, si estaba en la fila, queda primero    // pasa al primer puesto de la fila (el dueño elige el regalo, p. ej. uno de 10 monedas)
   pointsMode: "coins",                          // coins = monedas × cantidad · count = cantidad
   prizeRolls: 5,                                // tiradas de huevo para el ganador (Sky Eggs)
   streakSpinFrom: 6,                            // desde esta victoria seguida, +1 tirada de Spin Rewards por victoria (0 = nunca)
@@ -187,6 +189,8 @@ export function cleanSettings(input, base = DEFAULTS) {
     autoFiveAt: clampInt(s.autoFiveAt ?? base.autoFiveAt ?? DEFAULTS.autoFiveAt, 5, 1000, DEFAULTS.autoFiveAt),
     bumpGift: cleanGift(s.bumpGift ?? base.bumpGift, base.bumpGift),
     frontGift: cleanGift(s.frontGift ?? base.frontGift, base.frontGift),
+    djGift: cleanGift(s.djGift ?? base.djGift ?? DEFAULTS.djGift, base.djGift || DEFAULTS.djGift),
+    hypeAt: clampInt(s.hypeAt ?? base.hypeAt ?? DEFAULTS.hypeAt, 0, 10_000, DEFAULTS.hypeAt),
     clearGift: cleanGift(s.clearGift ?? base.clearGift ?? DEFAULTS.clearGift, base.clearGift || DEFAULTS.clearGift),
     pointsMode: (s.pointsMode ?? base.pointsMode) === "count" ? "count" : "coins",
     prizeRolls: clampInt(s.prizeRolls ?? base.prizeRolls, 0, 10, DEFAULTS.prizeRolls),
@@ -223,7 +227,7 @@ export function cleanSettings(input, base = DEFAULTS) {
 
 // Preguntas por el turno: "¿en qué puesto voy?", "¿cuándo me toca?", "¿ya estoy en la fila?".
 const ASK_RE = new RegExp([
-  "puesto", "posici[oó]n", "lugar", "turno", "fila", "lista", "cola", "n[uú]mero", "#\s*\d",
+  "puesto", "posici[oó]n", "(^|[^a-zñ])yo([^a-zñ]|$)", "lugar", "turno", "fila", "lista", "cola", "n[uú]mero", "#\s*\d",
   "me toca", "toca a m[ií]", "me tocar[aá]", "mi turno", "cu[aá]ndo (entro|bailo|salgo|me toca|paso|voy)", "cu[aá]nto falta", "falta mucho", "falta poco",
   "en (qu[eé]|q) (voy|puesto|lugar|n[uú]mero)", "q puesto", "que puesto", "ya estoy", "estoy (en|dentro|anotad|apuntad|inscrit)", "sigo (en|esperando)",
   "me (anotaste|agregaste|pusiste|apuntaste|metiste|registraste)", "qued[eé]", "y yo", "yo cu[aá]ndo", "a qu[eé] hora", "cu[aá]ntos faltan", "cu[aá]ntos hay",
@@ -334,6 +338,8 @@ export class DanceShow {
       loopEpoch: st.loopEpoch || this.now(),
       links: st.links || {},              // tiktokId → { rid, name } (quién es quién en Roblox)
       dj: st.dj || null,
+      djClaim: st.djClaim || null,
+      djFx: st.djFx || 0,
       // Campeón: quien ganó la última ronda y sigue defendiendo. La ronda cuenta su racha:
       // sube mientras siga ganando y vuelve a 1 cuando lo derrocan.
       champion: st.champion || null,      // { rid, name, wins }
@@ -539,6 +545,8 @@ export class DanceShow {
       champion: st.champion,
       showPrize: s.showPrize,
       dayMode: st.dayMode,
+      // Modo noche de la ronda (muchos regalos): foco al que va ganando; strike = rayo sobre un puesto.
+      hype: Boolean(st.hype), strike: st.strike || null, djFx: st.djFx || 0,
       vacateMode: s.vacateMode,
       narrator: { enabled: s.narrator.enabled, volume: s.narrator.volume },
       camera: st.camera,
@@ -552,7 +560,7 @@ export class DanceShow {
       queue: st.queue.map((e) => this.publicEntry(e)),
       dj: st.dj,
       result: st.result ? { winnerSlot: st.result.winnerSlot, winner: st.result.winner || null, prize: st.result.prize || 0, endsAt: st.result.endsAt, dethroned: st.result.dethroned || null } : null,
-      gifts: { slots: s.slotGifts.slice(0, st.slots).map((g) => ({ ...this.giftView(g), rbx: GIFT_RBX[String(g.name || "").toLowerCase()] || null })), bump: this.giftView(s.bumpGift), front: this.giftView(s.frontGift), clear: this.giftView(s.clearGift) },
+      gifts: { slots: s.slotGifts.slice(0, st.slots).map((g) => ({ ...this.giftView(g), rbx: GIFT_RBX[String(g.name || "").toLowerCase()] || null })), bump: this.giftView(s.bumpGift), front: this.giftView(s.frontGift), clear: this.giftView(s.clearGift), dj: s.djGift.name || s.djGift.id ? this.giftView(s.djGift) : null },
       game: { alive: this.gameAlive() },
       tiktok: { state: this.tiktok.state, viewers: this.tiktok.viewers, user: s.tiktokUser },
     };
@@ -771,7 +779,13 @@ export class DanceShow {
     let effect = null;
     const s = this.settings;
     const st = this.state;
-    const slot = s.slotGifts.slice(0, st.slots).findIndex((g) => giftMatches(g, gift));
+    let slot = s.slotGifts.slice(0, st.slots).findIndex((g) => giftMatches(g, gift));
+    // Quien está bailando y manda otro regalo (que no es de otro bailarín ni de la fila/DJ): se le suma a él.
+    const isSpecial = giftMatches(s.clearGift, gift) || giftMatches(s.djGift, gift);
+    if (slot < 0 && !isSpecial && st.phase === "round") {
+      const mine = st.dancers.slice(0, st.slots).findIndex((d) => d?.tt?.id === tt.id);
+      if (mine >= 0) slot = mine;
+    }
     if (slot >= 0 && st.phase === "round" && st.dancers[slot]) {
       const d = st.dancers[slot];
       const points = s.pointsMode === "count" ? n : coins;
@@ -783,6 +797,10 @@ export class DanceShow {
       d.donors[tt.id] = { nick: tt.nick || prev?.nick || tt.id, avatar: tt.avatar || prev?.avatar || null, coins: (prev?.coins || 0) + points, at: prev?.at || now };
       const top = this.topDonorsOf(d);
       effect = { type: "vote", slot, points, top, topRank: top.findIndex((x) => x.id === tt.id) };
+    } else if (giftMatches(s.djGift, gift)) {
+      // Regalo de DJ: quien lo manda se sube a la cabina (si aún no escribió su usuario, al escribirlo).
+      st.djClaim = { ttId: tt.id, at: now };
+      effect = { type: "dj_claim", pending: !link };
     } else if (giftMatches(s.clearGift, gift)) {
       // Vaciar la fila: salen todos los que esperan menos quien lo donó (si estaba en la fila).
       const mine = st.queue.find((e) => e.tt?.id === tt.id) || null;
@@ -804,13 +822,21 @@ export class DanceShow {
         if (this.prioWaiting.size > 500) this.prioWaiting.delete(this.prioWaiting.keys().next().value);
       }
     }
+    // Muchos regalos en la ronda: modo noche (foco al que va ganando) y, desde ahí, un rayo por cada voto.
+    let hypeNow = false;
+    const strikeBefore = st.strike?.id;
+    if (st.phase === "round" && !fake) {
+      st.round.gifts = (st.round.gifts || 0) + n;
+      if (s.hypeAt > 0 && !st.hype && st.round.gifts >= s.hypeAt) { st.hype = true; hypeNow = true; this.cue("shake", { ms: 1500, auto: true }); }
+      else if (st.hype && effect?.type === "vote") st.strike = { id: (st.strike?.id || 0) + 1, slot: effect.slot };
+    }
     const target = effect?.type === "vote" ? st.dancers[effect.slot] : null;
     this.metric(() => this.db.prepare("INSERT INTO dance_gift_log (at, tiktok_id, nick, gift_id, gift_name, count, coins, effect, slot, target_rid, round_id, session_id, fake) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(now, tt.id, tt.nick || null, gift.giftId || null, gift.giftName || null, n, coins, effect?.type || null, effect?.slot ?? null, target?.rid ?? null, st.phase === "round" ? st.round.id : null, st.session, fake ? 1 : 0));
     if (!fake) { this.donorStat(tt, { coins, gifts: n, events: 1 }); this.bumpSession("coins", coins); this.bumpSession("gifts", n); }
     const djChanged = this.recomputeDj();
-    const event = { type: "gift", tt, gift, count: n, coins, effect };
-    if (effect || djChanged) this.changed(event);
+    const event = { type: "gift", tt, gift, count: n, coins, effect, ...(hypeNow ? { hype: true } : {}) };
+    if (effect || djChanged || hypeNow || st.strike?.id !== strikeBefore) this.changed(event);
     else this.notify(event);
     return { ok: true, effect };
   }
@@ -820,14 +846,19 @@ export class DanceShow {
   photoOf(tiktokId, tiktokAvatar) { return tiktokAvatar || this.state.links[tiktokId]?.avatar || null; }
 
   recomputeDj() {
-    const top = this.db.prepare("SELECT tiktok_id, nick, avatar, coins, roblox_id, roblox_name FROM dance_donors WHERE roblox_id IS NOT NULL AND coins > 0 ORDER BY coins DESC, first_at ASC LIMIT 1").get();
+    // Regalo de DJ: quien lo mandó (con su usuario de Roblox) manda en la cabina hasta el siguiente.
+    const claim = this.state.djClaim ? this.db.prepare("SELECT tiktok_id, nick, avatar, coins, roblox_id, roblox_name FROM dance_donors WHERE tiktok_id = ? AND roblox_id IS NOT NULL").get(this.state.djClaim.ttId) : null;
+    const top = claim || this.db.prepare("SELECT tiktok_id, nick, avatar, coins, roblox_id, roblox_name FROM dance_donors WHERE roblox_id IS NOT NULL AND coins > 0 ORDER BY coins DESC, first_at ASC LIMIT 1").get();
     const next = top
       ? { rid: Number(top.roblox_id), name: top.roblox_name, nick: top.nick, coins: Number(top.coins), isDefault: false, avatar: this.photoOf(top.tiktok_id, top.avatar) }
       : { rid: null, name: this.settings.djDefault, nick: null, coins: 0, isDefault: true, avatar: this.defaultDjPhoto(this.settings.djDefault) };
     const prev = this.state.dj;
     if (prev && prev.rid === next.rid && prev.name === next.name && prev.coins === next.coins && prev.avatar === next.avatar) return false;
     this.state.dj = next;
-    return !prev || prev.rid !== next.rid || prev.name !== next.name || prev.avatar !== next.avatar;
+    const changedDj = !prev || prev.rid !== next.rid || prev.name !== next.name || prev.avatar !== next.avatar;
+    // DJ nuevo: entrada especial en el juego (efectos en la cabina).
+    if (changedDj && prev && prev.name !== next.name) this.state.djFx = (this.state.djFx || 0) + 1;
+    return changedDj;
   }
 
   // Foto de Roblox del DJ por defecto (el dueño): se busca una vez y se guarda.
@@ -1084,6 +1115,8 @@ export class DanceShow {
     st.result = null;
     st.phase = "round";
     st.spot = null;
+    st.hype = false;
+    st.strike = null;
     this.tieSince = now;
     this.spotDone = new Set();
     // Trend de esta ronda: el que ya se eligió (y precargó) en la ronda anterior, o uno al azar.
@@ -1093,7 +1126,7 @@ export class DanceShow {
     st.nextTrend = this.pickTrend();
     this.cue("round", { ms: 3000, auto: true });
     const champ = st.champion ? st.dancers.find((d) => d?.rid === st.champion.rid) : null;
-    this.changed({ type: "round_start", n: st.round.n, trend: this.currentTrend()?.title || null, champion: champ ? champ.display || champ.name : null });
+    this.changed({ type: "round_start", n: st.round.n, trend: this.currentTrend()?.title || null, champion: champ ? champ.display || champ.name : null, slots: st.slots });
     return true;
   }
 
@@ -1173,6 +1206,8 @@ export class DanceShow {
     if (ws != null && ws !== 1 && st.dancers[ws]) [st.dancers[1], st.dancers[ws]] = [st.dancers[ws], st.dancers[1]];
     for (const d of st.dancers) if (d) { d.score = 0; d.scoreAt = 0; }
     st.result = null;
+    st.hype = false;
+    st.strike = null;
     st.phase = "waiting";
     // Pausa antes de la siguiente ronda (nunca arranca de golpe); la cuenta sale en pantalla.
     st.nextStartAt = this.settings.autoNext ? this.now() + this.settings.breakSeconds * 1000 : 0;
