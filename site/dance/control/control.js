@@ -76,6 +76,7 @@
         btn("⏩ Saltar anuncio", "", action("skipResult")),
         btn("🔁 Reiniciar música", "", action("restartMusic")),
         btn("📣 Recordar cómo jugar", "", action("prompt", {}, "Recordatorio en el live (sin sonido)")),
+        btn("🎲 Llenar puestos libres", "", action("fillRandom", {}, "Entran bailarines de antes al azar (primero los de «Bailarines con prioridad»). Solo antes de la ronda")),
         btn("🔄 Recargar pantallas", "", action("reloadScreens", {}, "Las pantallas del live se recargan (también lo hacen solas con cada versión nueva)")),
       ));
     // Escenario y fila

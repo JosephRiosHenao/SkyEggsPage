@@ -1032,6 +1032,9 @@ export class DanceShow {
       }
       // Puntos del dueño a un bailarín (también en live): solo mueve la barra. No sale como regalo ni
       // como donador (no aparenta una donación que nadie hizo).
+      // Llenar ya los puestos libres (antes de la ronda) con bailarines de antes, al azar con prioridad
+      // a la lista de favoritos. Para probar con la sala llena; son de relleno (ceden su puesto y sin premio).
+      case "fillRandom": return this.fillRandom();
       case "addPoints": {
         const slot = clampInt(args.slot, 0, this.state.slots - 1, 0);
         const d = st.dancers[slot];
@@ -1229,7 +1232,17 @@ export class DanceShow {
     return pool[Math.floor(Math.random() * pool.length)];
   }
   // Hasta 3 intentos (un favorito mal escrito o una cuenta borrada no deja la pista sin completar).
-  async autoFillOne() {
+  async fillRandom() {
+    const st = this.state;
+    if (st.phase !== "waiting" && st.phase !== "off") return { ok: false, error: "round_running" };
+    this.fillSlots();
+    let added = 0;
+    for (let i = 0; i < 12 && st.dancers.some((d) => !d); i++) {
+      if (await this.autoFillOne({ force: true })) added++;
+    }
+    return { ok: true, added, free: st.dancers.filter((d) => !d).length };
+  }
+  async autoFillOne({ force = false } = {}) {
     let user = null;
     const tried = new Set();
     for (let i = 0; i < 3 && !user; i++) {
@@ -1240,7 +1253,7 @@ export class DanceShow {
     }
     const st = this.state;
     const slot = st.dancers.slice(0, st.slots).findIndex((d) => !d);
-    if (!user || slot < 0 || st.phase !== "waiting" || st.queue.length || this.findByRoblox(user.userId)) return false;
+    if (!user || slot < 0 || (st.phase !== "waiting" && !(force && st.phase === "off")) || (st.queue.length && !force) || this.findByRoblox(user.userId)) return false;
     st.dancers[slot] = { rid: user.userId, name: user.name, display: user.displayName || user.name, avatar: user.avatar || null, tt: { id: `auto:${user.userId}`, nick: "", avatar: null },
       joinedAt: this.now(), score: 0, scoreAt: 0, auto: true, state: "loading", loadingSince: this.now() };
     this.changed({ type: "join", entry: this.publicEntry(st.dancers[slot], slot), where: "dancer", auto: true });

@@ -619,6 +619,20 @@ test("narrador: muchas formas de preguntar el puesto; la respuesta lleva el usua
   assert.match(lineFor({ type: "repeat_many", items: [{ name: "eva", position: 2 }, { name: "dani", position: 1 }, { name: "bob", where: "dancer" }] }), /eva, puesto 2\. dani, puesto 1\. bob, ya estás bailando\./);
 });
 
+test("llenar puestos libres desde el control: favoritos primero, solo antes de la ronda", async () => {
+  const { show } = make();
+  show.updateSettings({ autoFill: { favorites: "eva, fito" } });
+  show.playerStat({ rid: 103, name: "carla" }, { joins: 1 });
+  await chat(show, "t0", "alice_1");
+  const r = await show.action("fillRandom");
+  assert.equal(r.ok, true);
+  assert.equal(r.added, 2);
+  assert.ok(show.state.dancers.every(Boolean));
+  assert.ok(show.state.dancers.slice(1).every((d) => d.auto));
+  show.action("start"); ready(show); show.tick();
+  assert.equal((await show.action("fillRandom")).error, "round_running");
+});
+
 test("narrador: regalos en español y el trend de la próxima ronda se precarga", async () => {
   const { giftEs, lineFor } = await import("../src/danceVoice.js");
   assert.equal(giftEs("Rose", 1), "una rosa");
