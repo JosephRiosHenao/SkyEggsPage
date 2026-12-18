@@ -147,7 +147,7 @@
     ui.bump = giftInput(st.bumpGift);
     ui.front = giftInput(st.frontGift);
     ui.clear = giftInput(st.clearGift || { name: "Capybara", id: "" });
-    ui.dj = giftInput(st.djGift || { name: "", id: "" });
+    ui.djGiftIn = giftInput(st.djGift || { name: "", id: "" });
     ui.points = el("select", { class: "input" }, el("option", { value: "coins" }, "Monedas del regalo × cantidad"), el("option", { value: "count" }, "Solo cantidad de regalos"));
     ui.points.value = st.pointsMode;
     const giftRow = (label, g) => el("div", { class: "gift" }, el("span", { class: "gift__label" }, label), g.preview, g.name, g.id);
@@ -161,7 +161,7 @@
       giftRow("⭐ Fila con prioridad (delante de los que no donaron)", ui.bump),
       giftRow("⏩ Primero en fila", ui.front),
       giftRow("🧹 Vaciar fila (quien lo dona, si estaba en la fila, se queda)", ui.clear),
-      giftRow("🎧 Ser el DJ (p. ej. un regalo de 50 monedas; necesita su usuario de Roblox escrito)", ui.dj),
+      giftRow("🎧 Ser el DJ (p. ej. un regalo de 50 monedas; necesita su usuario de Roblox escrito)", ui.djGiftIn),
       field("Modo noche: regalos en una ronda", ui.hypeAt = input({ type: "number", min: "0", max: "10000", value: String(st.hypeAt ?? 50) }), "Al llegar a este número de regalos en la ronda se hace de noche, el que va ganando tiene un foco de luz y cada regalo después lanza un rayo. 0 = nunca."),
       field("Puntos de la barra", ui.points),
       el("h3", {}, "Regalos que llegaron (toca para asignar)"), ui.recentGifts);
@@ -550,7 +550,7 @@
     return {
       tiktokUser: ui.ttUser.value.trim(),
       autoConnect: ui.ttAuto.checked,
-      slotGifts: ui.slotGifts.map(gift), bumpGift: gift(ui.bump), frontGift: gift(ui.front), clearGift: gift(ui.clear), djGift: gift(ui.dj), hypeAt: Number(ui.hypeAt.value),
+      slotGifts: ui.slotGifts.map(gift), bumpGift: gift(ui.bump), frontGift: gift(ui.front), clearGift: gift(ui.clear), djGift: gift(ui.djGiftIn), hypeAt: Number(ui.hypeAt.value),
       pointsMode: ui.points.value,
       dances: Object.fromEntries(Object.entries(ui.dances).map(([k, i]) => [k, i.value.trim()])),
       ...Object.fromEntries(Object.entries(ui.tracks).map(([k, tr]) => [k, { url: tr.url.value.trim(), title: tr.title.value.trim(), durationMs: Math.round(Number(tr.dur.value) * 1000), gain: Number(tr.gain.value) || 1, beats: tr.beats, choreo: tr.choreo.value() }])),
@@ -918,7 +918,7 @@
       btn("→ ⬆️", "btn--small", () => { ui.bump.name.value = g.giftName; ui.bump.id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); }),
       btn("→ ⏩", "btn--small", () => { ui.front.name.value = g.giftName; ui.front.id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); }),
       btn("→ 🧹", "btn--small", () => { ui.clear.name.value = g.giftName; ui.clear.id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); }),
-      btn("→ 🎧", "btn--small", () => { ui.dj.name.value = g.giftName; ui.dj.id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); }))));
+      btn("→ 🎧", "btn--small", () => { ui.djGiftIn.name.value = g.giftName; ui.djGiftIn.id.value = g.giftId || ""; giftSyncers.forEach((f) => f()); flash("Asignado: toca Guardar ajustes", "warn"); }))));
 
     renderFeed(s.feed || []);
     ui.rounds.replaceChildren(...(s.rounds || []).map((r) => el("li", {}, `Ronda ${r.n} · ${new Date(r.endedAt).toLocaleTimeString()} · ${r.winnerName ? `🏆 ${r.winnerName}` : "sin ganador"} · ${r.scores.filter(Boolean).map((x) => `${x.name} ${x.score}`).join(" / ")}${r.rewardId ? " · premio enviado" : ""}`)));
@@ -966,8 +966,15 @@
       onStatus: (st) => { $("conn").textContent = st === "ok" ? "En línea" : "Reconectando…"; $("conn").className = `pill pill--${st === "ok" ? "ok" : "warn"}`; },
     });
   }).catch((e) => {
-    app.replaceChildren(el("section", { class: "box" }, el("h2", {}, "Solo para el dueño"),
-      el("p", {}, e.status === 401 ? "Entra al panel con tu Discord y vuelve aquí." : "Tu cuenta no tiene permiso para controlar Dance Zone."),
-      el("a", { class: "btn btn--go", href: "/creadores/panel/" }, "Ir al panel")));
+    // Sin sesión (401) o sin permiso (403): avisar. Cualquier otro error es un fallo del panel: se muestra tal cual.
+    if (e.status === 401 || e.status === 403) {
+      app.replaceChildren(el("section", { class: "box" }, el("h2", {}, "Solo para el dueño"),
+        el("p", {}, e.status === 401 ? "Entra al panel con tu Discord y vuelve aquí." : "Tu cuenta no tiene permiso para controlar Dance Zone."),
+        el("a", { class: "btn btn--go", href: "/creadores/panel/" }, "Ir al panel")));
+      return;
+    }
+    console.error(e);
+    app.replaceChildren(el("section", { class: "box" }, el("h2", {}, "El control no pudo abrirse"),
+      el("p", {}, `Error: ${e.message || e}. Recarga la página; si sigue, mándale este mensaje a soporte.`)));
   });
 })();
