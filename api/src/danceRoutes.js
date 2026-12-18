@@ -226,6 +226,13 @@ export function createDance({ db, cfg, fetchImpl, log, HttpError, readJson, requ
       const days = Math.min(3650, Math.max(0, Math.round(Number(url.searchParams.get("days") ?? 30)) || 0));
       return show.stats({ days });
     },
+    // Mapa día × hora (zona horaria del navegador del control) para elegir cuándo hacer live.
+    "GET /api/mod/dance/times": (req, url) => {
+      requireAdmin(req);
+      const days = Math.max(0, Math.min(3650, Number(url.searchParams.get("days")) || 90));
+      const tz = String(url.searchParams.get("tz") || "UTC").slice(0, 64);
+      return show.timeStats({ days, tz });
+    },
     "POST /api/mod/dance/settings": async (req) => {
       checkOrigin(req); requireAdmin(req);
       const body = await readJson(req, 200_000);

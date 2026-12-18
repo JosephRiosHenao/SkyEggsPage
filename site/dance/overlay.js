@@ -102,6 +102,19 @@
     void slot;
   }
 
+  // Foto siempre visible (si falta o la de Roblox ya no carga, un círculo con la inicial): así el nombre
+  // no baja hasta quedar encima de la barra.
+  const initialFace = (name) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#2a3170"/><text x="32" y="43" font-family="Arial,sans-serif" font-size="30" font-weight="700" fill="#fff" text-anchor="middle">${String(name || "?").trim().charAt(0).toUpperCase().replace(/[<&>"]/g, "") || "?"}</text></svg>`)}`;
+  function setFace(col, d) {
+    const fallback = initialFace(d ? d.display || d.name : "?");
+    const want = d?.avatar || fallback;
+    col.img.hidden = false;
+    if (col.img.dataset.want === want) return;
+    col.img.dataset.want = want;
+    col.img.onerror = () => { if (col.img.src !== fallback) col.img.src = fallback; };
+    col.img.src = want;
+  }
+
   // Nombre completo: si no cabe en su columna, se desplaza de lado a lado para leerlo entero.
   function setLabel(col, text) {
     if (col.label.dataset.text === text) return;
@@ -174,7 +187,7 @@
       countTo(seg.score, scores[i]);
       setLabel(col, d ? d.display || d.name : "Puesto libre");
       col.title = d ? `${d.display} (@${d.name})` : "";
-      if (d?.avatar) { col.img.src = d.avatar; col.img.hidden = false; } else col.img.hidden = true;
+      setFace(col, d);
       col.streak.textContent = d?.champion ? `🔥x${d.champion}` : "";
       const lead = d?.pose === "lead" || d?.pose === "win";
       col.classList.toggle("is-lead", lead);

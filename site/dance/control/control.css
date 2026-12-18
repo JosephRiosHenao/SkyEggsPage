@@ -173,3 +173,8 @@ body.is-dirty .savebar .btn--big { animation: savepulse 1.2s ease-in-out infinit
 .hours__bar { display: block; min-height: 2px; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, var(--pink), var(--orange)); }
 .hours small { color: var(--muted); font-size: .7rem; }
 .savebar[hidden], [hidden] { display: none !important; }
+/* Mapa día × hora de las métricas */
+.heatwrap { overflow-x: auto; }
+.heat { border-collapse: separate; border-spacing: 2px; font-size: 12px; }
+.heat th { font-weight: 600; opacity: .8; padding: 2px 4px; }
+.heat td { min-width: 30px; height: 26px; text-align: center; border-radius: 5px; background: rgba(255, 79, 160, calc(.08 + var(--a, 0) * .85)); color: #fff; }
