@@ -287,15 +287,31 @@
     }
     return row;
   }
+  // Regalo de la fila: ícono + texto; si el texto no cabe en su mitad, se desplaza de lado a lado.
+  function legendChip(color, gift, text) {
+    return el("span", { class: `chip chip--${color}` }, giftImg(gift, "chip__ico"), el("span", { class: "chip__txt" }, el("span", { class: "chip__scroll" }, text)));
+  }
+  function fitLegend() {
+    for (const box of Q.legend?.querySelectorAll(".chip__txt") || []) {
+      const inner = box.firstChild;
+      const over = inner.scrollWidth - box.clientWidth;
+      box.classList.toggle("is-marquee", over > 2);
+      if (over > 2) inner.style.setProperty("--shift", `${-over - 4}px`);
+    }
+  }
+  addEventListener("resize", () => requestAnimationFrame(fitLegend));
+  setTimeout(fitLegend, 1500);   // cuando cargan las fuentes y los íconos
+
   function renderQueue(s) {
     const lk = `${s.gifts.bump.icon}|${s.gifts.front.icon}|${s.gifts.bump.name}|${s.gifts.front.name}|${s.gifts.clear?.icon}|${s.gifts.clear?.name}|${s.gifts.dj?.icon}|${s.gifts.dj?.name}`;
     if (Q.legend.dataset.key !== lk) {
       Q.legend.dataset.key = lk;
       Q.legend.replaceChildren(
-        el("span", { class: "chip chip--green" }, giftImg(s.gifts.bump, "chip__ico"), "fila con prioridad"),
-        el("span", { class: "chip chip--gold" }, giftImg(s.gifts.front, "chip__ico"), "primero en fila"),
-        s.gifts.clear?.name ? el("span", { class: "chip chip--red" }, giftImg(s.gifts.clear, "chip__ico"), "vaciar fila") : null,
-        s.gifts.dj?.name ? el("span", { class: "chip chip--purple" }, giftImg(s.gifts.dj, "chip__ico"), "ser el DJ") : null);
+        legendChip("green", s.gifts.bump, "fila con prioridad"),
+        legendChip("gold", s.gifts.front, "primero en fila"),
+        s.gifts.clear?.name ? legendChip("red", s.gifts.clear, "vaciar fila") : null,
+        s.gifts.dj?.name ? legendChip("purple", s.gifts.dj, "ser el DJ") : null);
+      requestAnimationFrame(fitLegend);
     }
     const list = s.queue.slice(0, MAX_ROWS);
     const keep = new Set(list.map((e) => e.rid));
