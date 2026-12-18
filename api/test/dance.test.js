@@ -611,9 +611,9 @@ test("narrador: muchas formas de preguntar el puesto; la respuesta lleva el usua
   const reps = [];
   show.on((k, e) => k === "repeat" && reps.push(e));
   for (const [i, n] of ["alice_1", "bob", "carla", "dani", "eva"].entries()) await chat(show, `t${i}`, n);
-  for (const q of ["posicion?", "en q voy", "cuando me toca", "ya estoy?", "me anotaste?", "cuantos faltan", "y yo?", "my spot?"]) await chat(show, "t4", q);
+  for (const q of ["y yo", "numero?", "posicion?", "en q voy", "cuando me toca", "ya estoy?", "me anotaste?", "cuantos faltan", "y yo?", "my spot?"]) await chat(show, "t4", q);
   await chat(show, "t4", "hola a todos");
-  assert.equal(reps.length, 8);
+  assert.equal(reps.length, 10);
   const { lineFor } = await import("../src/danceVoice.js");
   for (let i = 0; i < 20; i++) assert.match(lineFor(reps[0]), /^eva,/);
   assert.match(lineFor({ type: "repeat_many", items: [{ name: "eva", position: 2 }, { name: "dani", position: 1 }, { name: "bob", where: "dancer" }] }), /eva, puesto 2\. dani, puesto 1\. bob, ya estás bailando\./);
@@ -649,4 +649,31 @@ test("narrador: regalos en español y el trend de la próxima ronda se precarga"
   const next = show.state.nextTrend;
   assert.ok(next && next !== show.state.trend, "ya eligió el siguiente (distinto)");
   assert.ok(show.snapshot().music.preload.includes(`/api/dance/music/${next}.mp3`));
+});
+
+test("regalo de DJ, puntos del que baila con otro regalo y modo noche con 50 regalos", async () => {
+  const { show } = make();
+  show.updateSettings({ djGift: { name: "Galaxy" }, hypeAt: 4 });
+  for (const [i, n] of ["alice_1", "bob", "carla", "dani"].entries()) await chat(show, `t${i}`, n);
+  show.action("start"); ready(show);
+  // alice (t0) baila y manda un regalo cualquiera: le suma a ella.
+  show.onGift({ tiktokId: "t0", giftName: "Lion", diamonds: 100, count: 1 });
+  assert.equal(show.state.dancers[0].score, 100);
+  // alice manda el regalo de bob: le suma a bob.
+  show.onGift({ tiktokId: "t0", giftName: "GG", diamonds: 1, count: 1 });
+  assert.equal(show.state.dancers[1].score, 1);
+  // Alguien de fuera manda un regalo cualquiera: no suma.
+  show.onGift({ tiktokId: "zz", giftName: "Lion", diamonds: 100, count: 1 });
+  assert.equal(show.state.dancers.reduce((a, d) => a + d.score, 0), 101);
+  // Regalo de DJ: dani (en la fila, con usuario) pasa a ser DJ aunque alice donó más.
+  const fx = show.state.djFx || 0;
+  show.onGift({ tiktokId: "t3", giftName: "Galaxy", diamonds: 1000, count: 1 });
+  assert.equal(show.state.dj.name, "dani");
+  assert.equal(show.state.djFx, fx + 1);
+  // 4 regalos en la ronda (hypeAt): noche y rayo con cada voto.
+  assert.equal(show.snapshot().hype, true);
+  show.onGift({ tiktokId: "q", giftName: "Rose", diamonds: 1, count: 1 });
+  assert.deepEqual(show.snapshot().strike, { id: 1, slot: 0 });
+  show.action("endRound"); show.state.result.endsAt = 0; show.tick();
+  assert.equal(show.snapshot().hype, false, "se apaga al terminar");
 });
