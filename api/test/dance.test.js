@@ -618,3 +618,21 @@ test("narrador: muchas formas de preguntar el puesto; la respuesta lleva el usua
   for (let i = 0; i < 20; i++) assert.match(lineFor(reps[0]), /^eva,/);
   assert.match(lineFor({ type: "repeat_many", items: [{ name: "eva", position: 2 }, { name: "dani", position: 1 }, { name: "bob", where: "dancer" }] }), /eva, puesto 2\. dani, puesto 1\. bob, ya estás bailando\./);
 });
+
+test("narrador: regalos en español y el trend de la próxima ronda se precarga", async () => {
+  const { giftEs, lineFor } = await import("../src/danceVoice.js");
+  assert.equal(giftEs("Rose", 1), "una rosa");
+  assert.equal(giftEs("Ice Cream Cone", 3), "3 helados");
+  assert.equal(giftEs("Galaxia rara", 2), "2 Galaxia rara");
+  for (let i = 0; i < 10; i++) assert.doesNotMatch(lineFor({ type: "gifts", nick: "Pedro", gift: "Rose", count: 2 }), /Rose/);
+  const { show } = make();
+  show.updateSettings({ trends: [
+    { id: "a", title: "A", url: "/api/dance/music/a.mp3", durationMs: 8000, anim: "111" },
+    { id: "b", title: "B", url: "/api/dance/music/b.mp3", durationMs: 8000, anim: "222" },
+  ] });
+  for (const [i, n] of ["alice_1", "bob", "carla"].entries()) await chat(show, `t${i}`, n);
+  show.action("start"); ready(show);
+  const next = show.state.nextTrend;
+  assert.ok(next && next !== show.state.trend, "ya eligió el siguiente (distinto)");
+  assert.ok(show.snapshot().music.preload.includes(`/api/dance/music/${next}.mp3`));
+});

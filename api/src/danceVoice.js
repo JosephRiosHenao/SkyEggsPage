@@ -294,6 +294,33 @@ const DJHOW = [
   "Si alguna vez quisiste ser DJ… aquí puedes. La cabina es para quien más apoya el live. Escribe tu usuario para que salga tu personaje.",
 ];
 
+// Nombres de los regalos de TikTok dichos en español: [singular, plural]. Los que no están se dicen tal cual.
+const GIFTS_ES = {
+  "rose": ["una rosa", "rosas"], "rosa": ["una rosa", "rosas"], "ice cream cone": ["un helado", "helados"], "gg": ["un GG", "GG"],
+  "tiktok": ["un TikTok", "TikToks"], "thumbs up": ["un pulgar arriba", "pulgares arriba"], "finger heart": ["un corazón con los dedos", "corazones con los dedos"],
+  "hand heart": ["un corazón con las manos", "corazones con las manos"], "hand hearts": ["unos corazones con las manos", "corazones con las manos"],
+  "heart me": ["un corazón", "corazones"], "hearts": ["unos corazones", "corazones"], "capybara": ["un capibara", "capibaras"], "doughnut": ["una dona", "donas"],
+  "perfume": ["un perfume", "perfumes"], "lion": ["un león", "leones"], "universe": ["un universo", "universos"], "galaxy": ["una galaxia", "galaxias"],
+  "love you": ["un te quiero", "te quieros"], "sunglasses": ["unas gafas de sol", "gafas de sol"], "money gun": ["una pistola de dinero", "pistolas de dinero"],
+  "hat and mustache": ["un sombrero y bigote", "sombreros y bigotes"], "cap": ["una gorra", "gorras"], "hi": ["un hola", "holas"], "mic": ["un micrófono", "micrófonos"],
+  "swan": ["un cisne", "cisnes"], "train": ["un tren", "trenes"], "confetti": ["confeti", "confetis"], "butterfly": ["una mariposa", "mariposas"],
+  "paper crane": ["una grulla de papel", "grullas de papel"], "little crown": ["una coronita", "coronitas"], "gold mine": ["una mina de oro", "minas de oro"],
+  "disco ball": ["una bola de disco", "bolas de disco"], "fireworks": ["unos fuegos artificiales", "fuegos artificiales"], "rainbow": ["un arcoíris", "arcoíris"],
+  "cotton candy": ["un algodón de azúcar", "algodones de azúcar"], "lollipop": ["una paleta", "paletas"], "teddy bear": ["un osito", "ositos"],
+  "panda": ["un panda", "pandas"], "corgi": ["un corgi", "corgis"], "rocket": ["un cohete", "cohetes"], "airplane": ["un avión", "aviones"],
+  "sports car": ["un auto deportivo", "autos deportivos"], "yacht": ["un yate", "yates"], "castle": ["un castillo", "castillos"], "unicorn": ["un unicornio", "unicornios"],
+  "dragon": ["un dragón", "dragones"], "crown": ["una corona", "coronas"], "diamond": ["un diamante", "diamantes"], "star": ["una estrella", "estrellas"],
+  "gift box": ["una caja de regalo", "cajas de regalo"], "coffee": ["un café", "cafés"], "cake": ["un pastel", "pasteles"], "pizza": ["una pizza", "pizzas"],
+  "flower": ["una flor", "flores"], "flowers": ["unas flores", "flores"], "heart": ["un corazón", "corazones"], "kiss": ["un beso", "besos"],
+  "ice cream": ["un helado", "helados"], "balloon": ["un globo", "globos"], "balloons": ["unos globos", "globos"], "watermelon": ["una sandía", "sandías"],
+};
+// "una rosa" / "3 rosas" / "el regalo".
+export function giftEs(name, count = 1) {
+  const g = GIFTS_ES[String(name || "").trim().toLowerCase()];
+  if (!g) return count > 1 ? `${count} ${name}` : String(name || "el regalo");
+  return count > 1 ? `${count} ${g[1]}` : g[0];
+}
+
 export function lineFor(e) {
   switch (e.type) {
     case "join": {
@@ -331,7 +358,7 @@ export function lineFor(e) {
     }
     case "gifts": {
       const n = safeNick(e.nick);
-      const what = e.count > 1 ? `${e.count} ${e.gift}` : `${e.gift}`;
+      const what = giftEs(e.gift, e.count);
       if (!n) return fresh("gifts_anon", [`¡Muchas gracias por ${what}!`, "¡Gracias por el apoyo!", "¡Mil gracias!", `¡Qué buena onda, gracias por ${what}!`, "¡Gracias, de verdad!", "Uy, ¡gracias!"]);
       return fresh("gifts", [
         `¡Gracias, ${n}, por ${what}!`, `¡Muchas gracias, ${n}! ¡Qué detallazo!`, `¡${n}, gracias por el apoyo!`, `¡Gracias por ${what}, ${n}!`,

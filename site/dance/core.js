@@ -185,7 +185,14 @@
         busy = true;
         try {
           const url = cfg.url;
-          const item = await load(url);
+          // Otra canción que todavía no está lista (descargando): la anterior se apaga ya, no sigue sonando
+          // mientras el juego baila la nueva; al estar lista entra en su punto exacto.
+          const pending = load(url);
+          let ready = false;
+          pending.then(() => { ready = true; }, () => {});
+          await Promise.resolve();
+          if (!ready && cur && cur.url !== url) stopCur(0.25);
+          const item = await pending;
           // Cambio de canción: fundido cruzado; misma canción con otro epoch: fundido corto.
           if (cfg.playing && cfg.url === url) startNow(item, cur && cur.url === url ? 0.12 : 0.35);
         } catch { /* failed → respaldo en el siguiente paso */ }
