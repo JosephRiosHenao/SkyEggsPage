@@ -384,3 +384,36 @@ test("staff antiguo que entró por la solicitud de Helper deja de salir como «s
   assert.equal(db.prepare("SELECT status FROM staff_legacy_discord WHERE discord_id = '40001'").get().status, "linked");
   assert.equal(db.prepare("SELECT status FROM staff_legacy_game WHERE roblox_user_id = 4001").get().status, "linked");
 });
+
+test("puntos manuales del Admin: suman en cualquier mes y tarea, quitan la falta del mes cerrado y se pueden quitar", () => {
+  const db = openDb(":memory:"); const c = cfg(); const t = Date.parse("2026-11-10T10:00:00-05:00");
+  play(db, c, 6001, "SinCaptura", {}, t); user(db, "60001");
+  const app = S.submitStaffApplication(db, "60001", { robloxUserId: 6001, answers: answers(), age13: true }, t);
+  S.reviewStaffApplication(db, actor("adm", "admin"), { id: app.id, action: "approve" }, t);
+  deliverAll(db);
+  S.evaluateStaff(db, c, Date.parse("2027-01-04T10:00:00-05:00"));
+  assert.equal(S.getStaff(db, "60001").strikes, 1);
+  const now = Date.parse("2027-01-10T10:00:00-05:00");
+  const adm = actor("adm", "admin");
+  const info = S.staffPointsInfo(db, now);
+  assert.ok(info.staff.some((s) => s.discordId === "60001"));
+  assert.deepEqual(info.months.slice(0, 2), ["2027-01", "2026-12"]);
+  assert.throws(() => S.grantStaffPoints(db, c, adm, { discordId: "60001", task: "invites", amount: 1, month: "2027-02" }, now), /bad_month/);
+  assert.throws(() => S.grantStaffPoints(db, c, adm, { discordId: "nadie", task: "invites", amount: 1, month: "2026-12" }, now), /not_staff/);
+  const settings = getStaffSettings(db, c);
+  const before = S.taskProgress(db, S.getStaff(db, "60001"), "2026-12", settings);
+  assert.equal(before.complete, false);
+  let last;
+  for (const task of before.tasks.filter((x) => x.required && !x.done)) {
+    last = S.grantStaffPoints(db, c, adm, { discordId: "60001", task: task.key, amount: task.min - task.value, month: "2026-12", note: "no pudo adjuntar" }, now);
+  }
+  assert.equal(last.strikeCleared, true);
+  assert.equal(S.getStaff(db, "60001").strikes, 0);
+  const after = S.taskProgress(db, S.getStaff(db, "60001"), "2026-12", settings);
+  assert.equal(after.complete, true);
+  const g = S.staffPointsInfo(db, now).grants[0];
+  assert.equal(g.status, "approved");
+  assert.ok(S.revokeStaffPoints(db, c, adm, { id: g.id }, now).ok);
+  assert.equal(S.staffPointsInfo(db, now).grants[0].status, "rejected");
+  assert.throws(() => S.revokeStaffPoints(db, c, adm, { id: g.id }, now), /already_reviewed/);
+});

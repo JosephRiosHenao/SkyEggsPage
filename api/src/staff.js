@@ -415,7 +415,8 @@ export function taskProgress(db, s, month, settings) {
     let min = settings.targets[t.key]?.min?.[rank] ?? t.min[rank] ?? 0;
     let goal = Math.max(min, settings.targets[t.key]?.goal?.[rank] ?? t.goal[rank] ?? 0);
     if (t.key === "weeks") { min = Math.min(min, weeks.length); goal = Math.min(goal, weeks.length); }
-    const value = t.track === "auto" ? auto[t.key] : ev[t.key]?.v || 0;
+    // En las automáticas también cuentan los puntos que sume el Admin a mano (staff_evidence.manual).
+    const value = (t.track === "auto" ? auto[t.key] || 0 : 0) + (ev[t.key]?.v || 0);
     return {
       key: t.key, name: t.name, unit: t.unit, track: t.track, required: min > 0, optional: min === 0,
       min, goal, target: min || goal, value, pending: ev[t.key]?.p || 0,
@@ -476,6 +477,71 @@ export function reviewStaffEvidence(db, actor, body, now = Date.now()) {
   } else throw new Fail("bad_action");
   audit(db, actor, `staffev.${body.action}`, nameOf(db, e.discord_id), { id: e.id, tarea: e.task, pide: e.amount, suma: body?.action === "approve" ? (body?.amount ?? e.amount) : 0, note });
   return { ok: true };
+}
+
+// ---------- Puntos manuales del Admin ----------
+// El dueño suma puntos a cualquier tarea (también las automáticas) de cualquier mes, ya aprobados,
+// p. ej. para quien no pudo adjuntar su evidencia. Si el mes ya cerró con falta y ahora se cumple, se quita la falta.
+const GRANT_MONTHS_BACK = 12;
+function grantMonths(now) {
+  const out = [monthOf(now)];
+  while (out.length <= GRANT_MONTHS_BACK) out.push(prevMonth(out[out.length - 1]));
+  return out;
+}
+function recheckClosedMonth(db, cfg, s, month) {
+  const r = db.prepare("SELECT * FROM staff_month_results WHERE discord_id = ? AND month = ?").get(s.discord_id, month);
+  if (!r) return null;
+  const settings = getStaffSettings(db, cfg);
+  const p = taskProgress(db, s, month, settings);
+  db.prepare("UPDATE staff_month_results SET percent = ?, performance = ? WHERE discord_id = ? AND month = ?").run(p.percent, p.performance, s.discord_id, month);
+  if (!(r.strike && p.complete)) return { cleared: false };
+  db.prepare("UPDATE staff_month_results SET strike = 0, complete = 1 WHERE discord_id = ? AND month = ?").run(s.discord_id, month);
+  db.prepare("UPDATE staff SET strikes = MAX(0, strikes - 1) WHERE discord_id = ?").run(s.discord_id);
+  const after = getStaff(db, s.discord_id);
+  if (after?.removal_due_at && (settings.rules.failMonthsToRemove === 0 || after.strikes < settings.rules.failMonthsToRemove)) {
+    db.prepare("UPDATE staff SET removal_due_at = NULL WHERE discord_id = ?").run(s.discord_id);
+  }
+  return { cleared: true };
+}
+
+export function grantStaffPoints(db, cfg, actor, body, now = Date.now()) {
+  const s = getStaff(db, String(body?.discordId || ""));
+  if (!activeStaff(s)) throw new Fail("not_staff", 404);
+  const t = TASK_BY_KEY[body?.task];
+  if (!t) throw new Fail("bad_task");
+  const amount = Math.floor(Number(body?.amount));
+  if (!(amount >= 1 && amount <= 500)) throw new Fail("bad_amount");
+  const month = String(body?.month || "");
+  if (!grantMonths(now).includes(month)) throw new Fail("bad_month");
+  const url = httpUrl(body?.url) || null;
+  const file = typeof body?.file === "string" && /^[a-f0-9]{32}\.(png|jpg|webp)$/.test(body.file) ? body.file : null;
+  const note = clean(body?.note, 600) || "Sumado por el Admin";
+  const info = db.prepare(`INSERT INTO staff_evidence (discord_id, task, month, amount, approved, url, file, note, status, created_at, reviewed_by, reviewed_id, reviewed_at, review_note, manual)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, ?, 1)`)
+    .run(s.discord_id, t.key, month, amount, amount, url, file, note, now, actor.name, String(actor.id), now, "Sumado a mano por el Admin");
+  const closed = recheckClosedMonth(db, cfg, s, month);
+  audit(db, actor, "staffpts.grant", nameOf(db, s.discord_id), { id: Number(info.lastInsertRowid), tarea: t.key, mes: month, suma: amount, note });
+  return { ok: true, id: Number(info.lastInsertRowid), month, strikeCleared: Boolean(closed?.cleared) };
+}
+
+export function revokeStaffPoints(db, cfg, actor, body, now = Date.now()) {
+  const e = db.prepare("SELECT * FROM staff_evidence WHERE id = ? AND manual = 1").get(Number(body?.id));
+  if (!e) throw new Fail("not_found", 404);
+  if (e.status !== "approved") throw new Fail("already_reviewed");
+  db.prepare("UPDATE staff_evidence SET status = 'rejected', approved = 0, reviewed_by = ?, reviewed_id = ?, reviewed_at = ?, review_note = ? WHERE id = ?")
+    .run(actor.name, String(actor.id), now, "Quitado por el Admin", e.id);
+  const s = getStaff(db, e.discord_id);
+  if (s) recheckClosedMonth(db, cfg, s, e.month);
+  audit(db, actor, "staffpts.revoke", nameOf(db, e.discord_id), { id: e.id, tarea: e.task, mes: e.month, resta: e.approved });
+  return { ok: true };
+}
+
+export function staffPointsInfo(db, now = Date.now()) {
+  const staff = db.prepare("SELECT discord_id, rank, roblox_name FROM staff WHERE link_status = 'approved' AND rank != 'None' ORDER BY rank, roblox_name").all()
+    .map((s) => { const u = getDiscordUser(db, s.discord_id); return { discordId: s.discord_id, rank: s.rank, roblox: s.roblox_name, name: u?.globalName || u?.username || s.roblox_name || s.discord_id }; });
+  const grants = db.prepare("SELECT id, discord_id, task, month, approved, note, status, url, file, created_at AS createdAt, reviewed_by AS by FROM staff_evidence WHERE manual = 1 ORDER BY id DESC LIMIT 60").all()
+    .map((g) => ({ ...g, name: nameOf(db, g.discord_id) }));
+  return { staff, grants, months: grantMonths(now), tasks: TASKS.map((t) => ({ key: t.key, name: t.name, unit: t.unit, track: t.track })) };
 }
 
 export function staffEvidenceQueue(db, actor) {
