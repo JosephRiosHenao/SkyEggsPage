@@ -39,7 +39,9 @@
     duplicate_url: "Ese enlace ya se subió antes.",
     image_required: "La captura tiene que ser PNG, JPG o WEBP.",
     bad_image: "Ese archivo no es una imagen válida.",
-    too_large: "La captura pesa más de 5 MB.",
+    too_large: "La captura pesa más de 10 MB. Recórtala o haz una captura de pantalla de la imagen.",
+    image_unreadable: "No se pudo abrir esa imagen en este navegador. Sube una captura en PNG o JPG.",
+    bad_month: "Elige un mes de la lista.",
     not_approved: "Primero un moderador tiene que aprobar esa evidencia.",
     link_required: "Primero vincula tu cuenta de Roblox (pestaña Mi Roblox) y espera a que la aprueben.",
     period_closed: "Se acabó el plazo para reclamar ese periodo.",
@@ -165,8 +167,54 @@
     try { res = await fetch(path, { credentials: "same-origin", ...init }); }
     catch { throw Object.assign(new Error("network"), { status: 0 }); }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || (res.status >= 500 ? "server_error" : "error")), { status: res.status, field: data.field || null, retryAfter: Number(data.retryAfter || res.headers.get("retry-after")) || 0 });
+    // Sin código en la respuesta (la cortó un proxy o el navegador): se deduce del estado HTTP.
+    const noCode = res.status === 413 ? "too_large" : res.status === 408 ? "network" : res.status >= 500 ? "server_error" : "error";
+    if (!res.ok) throw Object.assign(new Error(data.error || noCode), { path, status: res.status, field: data.field || null, retryAfter: Number(data.retryAfter || res.headers.get("retry-after")) || 0 });
     return data;
+  }
+  // Captura de evidencia: se redimensiona (lado mayor ≤ 2000 px) y se manda como JPEG liviano.
+  // Así entran fotos grandes del celular, HEIC/AVIF/GIF que el navegador sepa abrir y archivos sin tipo.
+  // Si el navegador no puede leerla, se manda el original solo si ya es PNG/JPG/WEBP pequeño.
+  const UPLOAD_OK = ["image/png", "image/jpeg", "image/webp"];
+  const UPLOAD_MAX = 10 * 1024 * 1024;
+  async function decodeImage(file) {
+    if (typeof createImageBitmap === "function") {
+      try { return await createImageBitmap(file, { imageOrientation: "from-image" }); } catch { /* probar con <img> */ }
+    }
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.decoding = "async";
+      img.src = url;
+      await img.decode();
+      return img;
+    } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+  }
+  async function prepImage(file) {
+    let pic = null;
+    try { pic = await decodeImage(file); } catch { pic = null; }
+    const w = pic?.width || pic?.naturalWidth || 0, h = pic?.height || pic?.naturalHeight || 0;
+    if (pic && w && h) {
+      const k = Math.min(1, 2000 / Math.max(w, h));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(w * k));
+      canvas.height = Math.max(1, Math.round(h * k));
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff"; // las PNG transparentes no quedan negras en JPEG
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(pic, 0, 0, canvas.width, canvas.height);
+      if (typeof pic.close === "function") pic.close();
+      for (const q of [0.85, 0.7, 0.55]) {
+        const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", q));
+        if (blob && blob.size && blob.size <= UPLOAD_MAX) return blob;
+      }
+    }
+    if (UPLOAD_OK.includes(file.type) && file.size <= UPLOAD_MAX) return file;
+    throw Object.assign(new Error(UPLOAD_OK.includes(file.type) ? "too_large" : "image_unreadable"), { status: 0 });
+  }
+  async function uploadImage(file) {
+    const blob = await prepImage(file);
+    return (await api("/api/creators/upload", {}, blob)).file;
   }
   function flash(text, kind = "ok") {
     const box = el("div", { class: `notice notice--${kind}` }, text);
@@ -176,7 +224,9 @@
   }
   const errText = (e) => {
     if (e.message === "slow_down" && e.retryAfter) return `Vas muy rápido. Tu texto sigue guardado: espera ${e.retryAfter > 90 ? `${Math.ceil(e.retryAfter / 60)} min` : `${e.retryAfter} s`} y vuelve a enviar.`;
-    const base = ERRORS[e.message] || "Algo salió mal. Tu texto sigue guardado: inténtalo de nuevo.";
+    // Si no hay texto para el error, se muestra un código corto para poder reportarlo (captura al staff).
+    const code = [e.status || "", e.path ? e.path.replace(/^\/api\//, "") : "", e.message].filter(Boolean).join(" · ");
+    const base = ERRORS[e.message] || `Algo salió mal. Tu texto sigue guardado: inténtalo de nuevo. (Código: ${code.slice(0, 80)})`;
     if (!e.field) return base;
     const q = staffProgram?.questions?.find((x) => x.key === e.field);
     return `${base} (${q ? q.label : e.field})`;
@@ -328,6 +378,7 @@
         ["staff-reportes", "Reportes de jugadores", "🚨", st.reports], ["staff-revision", "Tareas por revisar", "🧾", st.evidence],
         ["staff-excusas-revision", "Excusas por revisar", "📝", st.excuses], ["staff-excusas-todas", "Todas las excusas", "📅"],
         ["staff-equipo", "Equipo y métricas", "📈"],
+        isAdmin() && ["admin-staff-puntos", "Sumar puntos (Admin)", "➕"],
         isMod() && ["staff-solicitudes", "Solicitudes de Helper", "🛟", (st.applications || 0) + (st.links || 0)],
         isMod() && ["staff-ascensos", "Ascensos", "⬆️", st.promotions], isMod() && ["staff-invitar", "Invitar al staff", "✉️"], isMod() && ["staff-antiguos", "Staff antiguo", "⏳"],
         ["historial", "Historial", "🗂️"],
@@ -544,7 +595,7 @@
           el("label", {}, "Publicado el", el("input", { name: "publishedOn", type: "date", required: true, value: today, max: today }))),
         el("label", {}, "Enlace del video o directo", el("input", { name: "url", type: "url", required: true, placeholder: "https://…", maxlength: "400" })),
         el("label", {}, "Título (opcional)", el("input", { name: "title", maxlength: "120" })),
-        el("label", {}, "Captura de las estadísticas (opcional)", el("input", { name: "file", type: "file", accept: "image/png,image/jpeg,image/webp" })),
+        el("label", {}, "Captura de las estadísticas (opcional)", el("input", { name: "file", type: "file", accept: "image/*" })),
         el("label", {}, "Nota para el moderador (opcional)", el("textarea", { name: "note", maxlength: "500" })),
         el("div", { class: "form-actions" }, el("button", { class: "btn btn--yolk", type: "submit" }, "Subir evidencia")));
       form.addEventListener("submit", (e) => {
@@ -553,7 +604,7 @@
         act(e.submitter, async () => {
           let file = null;
           const img = f.get("file");
-          if (img && img.size) file = (await api("/api/creators/upload", {}, img)).file;
+          if (img && img.size) file = await uploadImage(img);
           return api("/api/creators/evidence", { kind: f.get("kind"), platform: f.get("platform"), publishedOn: f.get("publishedOn"), url: f.get("url"), title: f.get("title"), note: f.get("note"), file });
         }, "Evidencia enviada. Un moderador la revisará.", () => show("evidencias"));
       });
@@ -670,6 +721,7 @@
     "staff-excusas-todas": modPage((b) => staffExcusesAll(b), "Todas las excusas con el rango exacto de fechas que cubren y los días de ausencia. Filtra por estado, tipo o mes. El Admin puede corregir cualquiera."),
     "staff-excusas-revision": modPage((b) => staffExcuseReview(b), "Excusas de rangos inferiores. Si apruebas la de un mes que ya cerró sin cumplir, se le quita esa falta (y la salida, si estaba pendiente)."),
     "admin-staff-ajustes": async (s) => adminStaffSettings(s),
+    "admin-staff-puntos": modPage((b) => staffPoints(b), "Suma puntos ya aprobados a cualquier miembro del staff, en cualquier tarea (también las automáticas) y en el mes que elijas (hasta 12 meses atrás). Si el mes ya cerró con falta y con esto se cumple, la falta se quita sola."),
     "staff-guia": async (s) => staffGuide(s),
     "staff-reportes": modPage((b) => staffCases(b), null, true),
     "historial": modPage((b) => historyPage(b), null, true),
@@ -1705,7 +1757,7 @@
         el("label", {}, "¿Cuánto suma?", el("input", { name: "amount", type: "number", min: "1", max: "500", value: "1", required: true })),
         el("label", {}, "Mes", el("select", { name: "month" }, el("option", { value: "current" }, "Este mes"), el("option", { value: "previous" }, "Mes pasado (hasta el día 3)")))),
       el("label", {}, "Enlace a la prueba (mensaje de Discord, video…) — opcional si subes captura", el("input", { name: "url", type: "url", placeholder: "https://…" })),
-      el("label", {}, "Captura", el("input", { name: "file", type: "file", accept: "image/png,image/jpeg,image/webp" })),
+      el("label", {}, "Captura", el("input", { name: "file", type: "file", accept: "image/*" })),
       el("label", {}, "¿Qué hiciste?", el("textarea", { name: "note", required: true, maxlength: "600", rows: "2" })),
       el("div", { class: "form-actions" }, el("button", { class: "btn btn--yolk", type: "submit" }, "Subir evidencia")));
     form.addEventListener("submit", (e) => {
@@ -1714,7 +1766,7 @@
       act(e.submitter, async () => {
         let file = null;
         const img = f.get("file");
-        if (img && img.size) file = (await api("/api/creators/upload", {}, img)).file;
+        if (img && img.size) file = await uploadImage(img);
         return api("/api/staff/evidence", { task: f.get("task"), amount: Number(f.get("amount")), month: f.get("month"), url: f.get("url"), note: f.get("note"), file });
       }, "Evidencia enviada. Un rango superior la revisará.", () => show("staff-tareas"));
     });
@@ -2598,6 +2650,47 @@
   }
 
   // Todas las excusas (cualquier estado). Moderator Jr+ ve las de rangos inferiores; el Admin, todas y las edita.
+  // Admin: sumar puntos a mano a cualquier tarea y mes (p. ej. a quien no pudo adjuntar su evidencia).
+  async function staffPoints(body) {
+    const info = await api("/api/mod/staff/points");
+    const RANK = { Helper: "Helper", ModeratorJr: "Moderator Jr", Moderator: "Moderator" };
+    const TASK = Object.fromEntries(info.tasks.map((t) => [t.key, t]));
+    const monthLabel = (m) => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1).toLocaleDateString("es-CO", { month: "long", year: "numeric" });
+    const form = el("form", { class: "form" },
+      el("div", { class: "row" },
+        el("label", {}, "Miembro del staff", el("select", { name: "discordId", required: true },
+          el("option", { value: "" }, "Elige…"), ...info.staff.map((s) => el("option", { value: s.discordId }, `${s.name}${s.roblox ? ` · @${s.roblox}` : ""} (${RANK[s.rank] || s.rank})`)))),
+        el("label", {}, "Mes", el("select", { name: "month" }, ...info.months.map((m, i) => el("option", { value: m }, `${monthLabel(m)}${i === 0 ? " (este mes)" : ""}`))))),
+      el("div", { class: "row" },
+        el("label", {}, "Tarea", el("select", { name: "task" }, ...info.tasks.map((t) => el("option", { value: t.key }, `${t.name}${t.track === "auto" ? " (automática)" : ""}`)))),
+        el("label", {}, "Puntos a sumar", el("input", { name: "amount", type: "number", min: "1", max: "500", value: "1", required: true }))),
+      el("label", {}, "Enlace a la prueba (opcional)", el("input", { name: "url", type: "url", placeholder: "https://…" })),
+      el("label", {}, "Captura (opcional)", el("input", { name: "file", type: "file", accept: "image/*" })),
+      el("label", {}, "Motivo (lo ve el miembro en sus evidencias)", el("textarea", { name: "note", maxlength: "600", rows: "2", placeholder: "Evidencia que no pudo adjuntar por el error de la página" })),
+      el("div", { class: "form-actions" }, el("button", { class: "btn btn--yolk", type: "submit" }, "Sumar puntos")));
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const f = new FormData(form);
+      act(e.submitter, async () => {
+        let file = null;
+        const img = f.get("file");
+        if (img && img.size) file = await uploadImage(img);
+        return api("/api/mod/staff/points", { discordId: f.get("discordId"), month: f.get("month"), task: f.get("task"), amount: Number(f.get("amount")), url: f.get("url"), note: f.get("note"), file });
+      }, (o) => `Puntos sumados a ${monthLabel(o.month)}.${o.strikeCleared ? " Ese mes ya se cumple: se le quitó la falta." : ""}`, () => show("admin-staff-puntos"));
+    });
+    const rows = info.grants.map((g) => el("tr", {},
+      el("td", {}, when(g.createdAt)), el("td", {}, g.name), el("td", {}, monthLabel(g.month)), el("td", {}, TASK[g.task]?.name || g.task),
+      el("td", {}, String(g.approved)), el("td", { class: "small" }, g.note || ""),
+      el("td", {}, g.status === "approved"
+        ? btn("Quitar", "btn--white", (b) => { if (confirm(`¿Quitar ${g.approved} punto(s) a ${g.name}?`)) act(b, () => api("/api/mod/staff/points/revoke", { id: g.id }), "Puntos quitados.", () => show("admin-staff-puntos")); })
+        : pill("rejected", "Quitado"))));
+    body.append(
+      el("div", { class: "box" }, el("h2", {}, "Sumar puntos"), form),
+      el("div", { class: "box" }, el("h2", {}, "Puntos sumados a mano"),
+        rows.length ? el("table", { class: "tbl" }, el("thead", {}, el("tr", {}, ...["Fecha", "Miembro", "Mes", "Tarea", "Puntos", "Motivo", ""].map((h) => el("th", {}, h)))), el("tbody", {}, ...rows))
+          : empty("Todavía no sumaste puntos a mano.")));
+  }
+
   async function staffExcusesAll(body) {
     const status = el("select", { "aria-label": "Estado" }, el("option", { value: "" }, "Todos los estados"), ...Object.entries(X_STATUS).map(([k, v]) => el("option", { value: k }, v)));
     const scope = el("select", { "aria-label": "Tipo" }, el("option", { value: "" }, "Semanas y meses"), el("option", { value: "week" }, "Solo semanas"), el("option", { value: "month" }, "Solo meses"));

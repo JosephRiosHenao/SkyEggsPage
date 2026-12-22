@@ -396,7 +396,8 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
   }
   const run = (fn) => { try { return fn(); } catch (e) { if (e instanceof C.Fail) throw new HttpError(e.status, e.code, e.field || null); throw e; } };
 
-  async function readImage(req, maxBytes = 5 * 1024 * 1024) {
+  // El panel ya reduce la captura (≤ 2000 px, JPEG) antes de enviarla; el tope cubre navegadores que no pueden.
+  async function readImage(req, maxBytes = 10 * 1024 * 1024) {
     const type = String(req.headers["content-type"] || "").split(";")[0].trim();
     const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }[type];
     if (!ext) throw new HttpError(415, "image_required");
@@ -1082,6 +1083,10 @@ export function createApp({ db, cfg, fetchImpl = fetch, log = console, probe = (
     "POST /api/mod/staff/link": async (req) => { checkOrigin(req); const a = staffActor(req); const b = await readJson(req, 1024); return reviewActions.staff_link(a, b); },
     "GET /api/mod/staff/evidence": async (req) => { const a = staffMember(req, "modjr"); return { evidences: S.staffEvidenceQueue(db, a) }; },
     "POST /api/mod/staff/evidence": async (req) => { checkOrigin(req); const a = staffMember(req, "modjr"); const b = await readJson(req, 2048); return reviewActions.staff_evidence(a, b); },
+    // Puntos manuales del Admin (para quien no pudo adjuntar su evidencia, en el mes que haga falta).
+    "GET /api/mod/staff/points": async (req) => { requireAdmin(req); return S.staffPointsInfo(db); },
+    "POST /api/mod/staff/points": async (req) => { checkOrigin(req); const a = requireAdmin(req); const b = await readJson(req, 4096); return run(() => tx(db, () => S.grantStaffPoints(db, cfg, a, b))); },
+    "POST /api/mod/staff/points/revoke": async (req) => { checkOrigin(req); const a = requireAdmin(req); const b = await readJson(req, 512); return run(() => tx(db, () => S.revokeStaffPoints(db, cfg, a, b))); },
     "POST /api/mod/staff/rank": async (req) => {
       checkOrigin(req); const a = staffActor(req); const b = await readJson(req, 1024);
       const out = run(() => tx(db, () => S.changeStaffRank(db, a, b)));
