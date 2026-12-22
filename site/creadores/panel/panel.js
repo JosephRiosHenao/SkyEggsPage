@@ -167,7 +167,9 @@
     try { res = await fetch(path, { credentials: "same-origin", ...init }); }
     catch { throw Object.assign(new Error("network"), { status: 0 }); }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || (res.status >= 500 ? "server_error" : "error")), { status: res.status, field: data.field || null, retryAfter: Number(data.retryAfter || res.headers.get("retry-after")) || 0 });
+    // Sin código en la respuesta (la cortó un proxy o el navegador): se deduce del estado HTTP.
+    const noCode = res.status === 413 ? "too_large" : res.status === 408 ? "network" : res.status >= 500 ? "server_error" : "error";
+    if (!res.ok) throw Object.assign(new Error(data.error || noCode), { path, status: res.status, field: data.field || null, retryAfter: Number(data.retryAfter || res.headers.get("retry-after")) || 0 });
     return data;
   }
   // Captura de evidencia: se redimensiona (lado mayor ≤ 2000 px) y se manda como JPEG liviano.
@@ -222,7 +224,9 @@
   }
   const errText = (e) => {
     if (e.message === "slow_down" && e.retryAfter) return `Vas muy rápido. Tu texto sigue guardado: espera ${e.retryAfter > 90 ? `${Math.ceil(e.retryAfter / 60)} min` : `${e.retryAfter} s`} y vuelve a enviar.`;
-    const base = ERRORS[e.message] || "Algo salió mal. Tu texto sigue guardado: inténtalo de nuevo.";
+    // Si no hay texto para el error, se muestra un código corto para poder reportarlo (captura al staff).
+    const code = [e.status || "", e.path ? e.path.replace(/^\/api\//, "") : "", e.message].filter(Boolean).join(" · ");
+    const base = ERRORS[e.message] || `Algo salió mal. Tu texto sigue guardado: inténtalo de nuevo. (Código: ${code.slice(0, 80)})`;
     if (!e.field) return base;
     const q = staffProgram?.questions?.find((x) => x.key === e.field);
     return `${base} (${q ? q.label : e.field})`;
